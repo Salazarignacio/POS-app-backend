@@ -17,3 +17,8 @@ nbdist/
 Thumbs.db
 
 .env
+
+# Credenciales / config local
+resources/application.properties
+.idea/dataSources.xml
+.idea/dataSources.local.xml
