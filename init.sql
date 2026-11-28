@@ -14,3 +14,26 @@ CREATE TABLE IF NOT EXISTS producto (
     proveedor_id BIGINT NULL,
     FOREIGN KEY (proveedor_id) REFERENCES proveedor(id)
 );
+
+CREATE TABLE IF NOT EXISTS venta (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    fecha DATETIME NOT NULL,
+    subtotal DOUBLE NOT NULL,
+    descuento DOUBLE NOT NULL DEFAULT 0,
+    total DOUBLE NOT NULL,
+    cantidad_articulos INT NOT NULL,
+    INDEX idx_venta_fecha (fecha)
+);
+
+CREATE TABLE IF NOT EXISTS venta_item (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    venta_id BIGINT NOT NULL,
+    producto_id BIGINT NULL,
+    codigo VARCHAR(100),
+    articulo VARCHAR(100) NOT NULL,
+    precio_unitario DOUBLE NOT NULL,
+    cantidad INT NOT NULL,
+    subtotal DOUBLE NOT NULL,
+    INDEX idx_venta_item_producto (producto_id),
+    FOREIGN KEY (venta_id) REFERENCES venta(id) ON DELETE CASCADE
+);

@@ -1,0 +1,60 @@
+package com.mycompany.producto.api.controller;
+
+import com.mycompany.producto.api.model.Venta;
+import com.mycompany.producto.api.service.VentaService;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@CrossOrigin(origins = "*")
+@RestController
+@RequestMapping("/api/ventas")
+public class VentaController {
+
+    private final VentaService ventaService;
+
+    public VentaController(VentaService ventaService) {
+        this.ventaService = ventaService;
+    }
+
+    /** Registra una venta y descuenta el stock. Devuelve la venta guardada con su id y fecha. */
+    @PostMapping
+    public ResponseEntity<?> registrar(@RequestBody Venta venta) {
+        try {
+            return ResponseEntity.status(HttpStatus.CREATED).body(ventaService.registrar(venta));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        } catch (RuntimeException e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(e.getMessage());
+        }
+    }
+
+    /**
+     * Lista ventas entre dos fechas (YYYY-MM-DD, ambas incluidas).
+     * Sin parámetros devuelve los últimos 30 días.
+     */
+    @GetMapping
+    public ResponseEntity<?> listar(
+            @RequestParam(required = false) String desde,
+            @RequestParam(required = false) String hasta) {
+        try {
+            LocalDate h = hasta == null ? ventaService.hoy() : LocalDate.parse(hasta);
+            LocalDate d = desde == null ? h.minusDays(29) : LocalDate.parse(desde);
+            return ResponseEntity.ok(ventaService.listar(d, h));
+        } catch (DateTimeParseException e) {
+            return ResponseEntity.badRequest().body("Fecha inválida, usá el formato AAAA-MM-DD");
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        } catch (RuntimeException e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(e.getMessage());
+        }
+    }
+}
