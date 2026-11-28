@@ -1,245 +1,169 @@
-# Product Management API
+# POS API – Backend
 
 ## 📌 Descripción del proyecto
 
-Este proyecto es un backend desarrollado en **Java** que implementa un **CRUD completo de productos**, siguiendo una **arquitectura en capas (Controller – Service – DAO)** y utilizando **JDBC** para la persistencia de datos.
+Backend en **Java + Spring Boot** del punto de venta (POS) para pequeños comercios. Expone una API REST para:
 
-La aplicación está pensada como base para sistemas de gestión comercial, inventario o puntos de venta, permitiendo crear, consultar, actualizar y eliminar productos desde una API REST.
+* **Productos** y **proveedores** (CRUD completo y filtros).
+* **Ventas**: registro de cada venta con su detalle y descuento de stock en una sola transacción.
+* **Fiado**: clientes con cuenta corriente, compras fiadas y pagos parciales o totales.
+
+Sigue una **arquitectura en capas (Controller – Service – DAO)** y usa **JDBC** para la persistencia.
+
+El frontend que la consume es [POS-app-frontend](https://github.com/Salazarignacio/POS-app-frontend).
 
 ---
 
 ## 🛠️ Tecnologías utilizadas
 
-* Java
-* Spring Boot
-* JDBC
+* Java 17+
+* Spring Boot 3.2
+* JDBC (sin ORM) con pool HikariCP
 * Maven
-* Base de datos relacional (MySQL / PostgreSQL)
+* MySQL / MariaDB
 
 ---
 
 ## 🧱 Arquitectura
 
-El proyecto está organizado siguiendo una arquitectura en capas bien definida:
-
-* **Controller**
-  Expone los endpoints REST y gestiona las respuestas HTTP.
-
-* **Service**
-  Contiene la lógica de negocio, validaciones y traducción de errores.
-
-* **DAO**
-  Se encarga del acceso a datos mediante JDBC y operaciones SQL.
-
-* **Model**
-  Define las entidades del dominio.
-
-Esta separación permite un código más mantenible, escalable y fácil de testear.
+* **Controller**: expone los endpoints REST y arma las respuestas HTTP.
+* **Service**: lógica de negocio y validaciones (por ejemplo, los importes de una venta se recalculan en el servidor).
+* **DAO**: acceso a datos con JDBC y SQL. Las operaciones de varias tablas usan transacciones.
+* **Model**: entidades del dominio (`Producto`, `Proveedor`, `Venta`, `VentaItem`, `Cliente`, `Movimiento`).
 
 ---
 
 ## 🗄️ Base de datos
 
-La aplicación requiere una base de datos con la siguiente estructura:
+| Tabla | Para qué sirve | Cómo se crea |
+|-------|----------------|--------------|
+| `proveedor` | Proveedores | `init.sql` |
+| `producto` | Productos (código, artículo, categoría, precio, stock, proveedor) | `init.sql` |
+| `venta` | Cada venta: fecha, subtotal, descuento, total, artículos y cliente si fue fiada | Automática al arrancar |
+| `venta_item` | Renglones de cada venta, con nombre, código y precio **del momento de la venta** | Automática al arrancar |
+| `cliente` | Clientes con cuenta corriente (fiado) | Automática al arrancar |
+| `cuenta_movimiento` | Compras fiadas y pagos de cada cliente | Automática al arrancar |
 
-```sql
-CREATE TABLE Producto (
-    id BIGINT PRIMARY KEY AUTO_INCREMENT,
-    articulo VARCHAR(100) NOT NULL,
-    categoria VARCHAR(50),
-    precio DOUBLE NOT NULL,
-    stock INT NOT NULL,
-    codigo INT UNIQUE NOT NULL
-);
-```
+Las tablas de ventas y fiado se crean solas si no existen (`CREATE TABLE IF NOT EXISTS` al iniciar la aplicación), así que una base existente se actualiza sin correr SQL a mano. `init.sql` contiene el esquema completo para una base nueva.
+
+### Reglas importantes
+
+* **El stock nunca bloquea una venta**: al vender, baja hasta 0 como mínimo. Muchos comercios no llevan el stock al día.
+* **Las ventas guardan una copia** del nombre, código y precio de cada producto, así el historial no cambia si después se edita el producto.
+* **Un cliente con deuda no se puede borrar**: primero hay que registrar el pago.
+* **La hora de las ventas es la de Argentina** (`America/Argentina/Buenos_Aires`), aunque el servidor esté en otra zona.
 
 ---
 
-## 🔌 Configuración JDBC
+## 🔌 Configuración
 
-La aplicación está configurada para leer las credenciales de base de datos desde **variables de entorno** con valores por defecto predefinidos. Esto permite una configuración flexible para diferentes entornos (desarrollo, staging, producción).
+La conexión se lee de **variables de entorno**, con valores por defecto para desarrollo:
 
-### Variables de Entorno Disponibles
-
-| Variable | Descripción | Valor por Defecto |
+| Variable | Descripción | Valor por defecto |
 |----------|-------------|-------------------|
 | `DB_URL` | URL de conexión JDBC | `jdbc:mysql://localhost:3306/db_user?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true` |
 | `DB_USERNAME` | Usuario de la base de datos | `javauser` |
 | `DB_PASSWORD` | Contraseña del usuario | `admin` |
-| `DB_DRIVER` | Driver JDBC a utilizar | `com.mysql.cj.jdbc.Driver` |
+| `DB_DRIVER` | Driver JDBC | `com.mysql.cj.jdbc.Driver` |
 
-### Formas de Configuración
+Se definen en `src/main/resources/application.properties` con la sintaxis `${VARIABLE:valor_por_defecto}`. También se puede usar un archivo `.env` en la raíz (lo lee `spring-dotenv`), que está en `.gitignore`.
 
-#### 1️⃣ **Uso con valores por defecto** (Desarrollo local)
-```bash
-# No se necesitan variables - usa los valores por defecto
-mvn spring-boot:run
-```
-
-#### 2️⃣ **Configuración con variables de entorno** (Producción/Staging)
-```bash
-# Exportar variables (Linux/macOS)
-export DB_URL="jdbc:mysql://servidor-empresa.com:3306/produccion?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true"
-export DB_USERNAME="prod_user"
-export DB_PASSWORD="contraseña_secreta"
-export DB_DRIVER="com.mysql.cj.jdbc.Driver"
-
-# Ejecutar aplicación
-mvn spring-boot:run
-```
-
-#### 3️⃣ **Configuración temporal** (One-liner)
-```bash
-DB_URL="jdbc:mysql://servidor-empresa.com:3306/produccion?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true" \
-DB_USERNAME="prod_user" \
-DB_PASSWORD="contraseña_secreta" \
-mvn spring-boot:run
-```
-
-#### 4️⃣ **Configuración con Docker Compose**
-```yaml
-version: '3.8'
-services:
-  app:
-    build: .
-    environment:
-      - DB_URL=jdbc:mysql://mysql:3306/produccion?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
-      - DB_USERNAME=prod_user
-      - DB_PASSWORD=contraseña_secreta
-    depends_on:
-      - mysql
-```
-
-#### 5️⃣ **Configuración con archivo .env** (Recomendado para desarrollo)
-Crear archivo `.env` en la raíz del proyecto:
-```env
-DB_URL=jdbc:mysql://localhost:3306/mi_db?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
-DB_USERNAME=mi_usuario
-DB_PASSWORD=mi_contraseña
-DB_DRIVER=com.mysql.cj.jdbc.Driver
-```
-
-### Archivo de configuración
-La configuración principal se encuentra en `src/main/resources/application.properties` con la siguiente sintaxis:
-
-```properties
-spring.datasource.url=${DB_URL:jdbc:mysql://localhost:3306/db_user?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true}
-spring.datasource.username=${DB_USERNAME:javauser}
-spring.datasource.password=${DB_PASSWORD:admin}
-spring.datasource.driver-class-name=${DB_DRIVER:com.mysql.cj.jdbc.Driver}
-```
-
-> 💡 **Ventaja de esta configuración:**
-> - Los valores sensibles nunca se suben al repositorio
-> - Cada entorno puede tener su propia configuración
-> - La aplicación funciona sin configuración inicial (usa valores por defecto)
-> - Fácil integración con CI/CD y orquestación de contenedores
-
-> ⚠️ **Nota de Seguridad:** Nunca incluyas credenciales reales en el código fuente o commits. Usa siempre variables de entorno para información sensible.
+> ⚠️ Nunca subas credenciales reales al repositorio. Usá variables de entorno o un `.env` local.
 
 ---
 
-## ▶️ Ejecución del proyecto
+## ▶️ Ejecución
 
-### Opción A: Con Docker Compose (Recomendado)
+### Opción A: MySQL de XAMPP (desarrollo en Windows)
 
-1. **Iniciar base de datos con Docker**
-   ```bash
-   docker-compose up -d
-   ```
+1. Prender **MySQL** desde el panel de XAMPP. No hacen falta Apache ni Tomcat: además, **Tomcat ocupa el puerto 8080** que usa esta API.
+2. Crear la base y correr `init.sql`.
+3. Definir `DB_URL`, `DB_USERNAME` y `DB_PASSWORD` (o usar los valores por defecto).
+4. Ejecutar desde NetBeans (**Run**) o con `mvn spring-boot:run`.
 
-2. **Ejecutar la aplicación**
-   ```bash
-   mvn spring-boot:run
-   ```
-
-### Opción B: Con base de datos externa
-
-1. **Crear base de datos y tabla** en tu servidor MySQL
-
-2. **Configurar variables de entorno** (opcional)
-   ```bash
-   export DB_URL="jdbc:mysql://tu-servidor:3306/produccion?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true"
-   export DB_USERNAME="tu_usuario"
-   export DB_PASSWORD="tu_contraseña"
-   ```
-
-3. **Ejecutar la aplicación**
-   ```bash
-   mvn spring-boot:run
-   ```
-
-### Opción C: Sin variables de entorno (Usa valores por defecto)
-
-1. **Asegurar que MySQL está corriendo** en localhost:3306 con base de datos `db_user`
-
-2. **Ejecutar aplicación** directamente
-   ```bash
-   mvn spring-boot:run
-   ```
-
-### Verificación
-La aplicación mostrará en consola:
-- ✅ Conexión a la base de datos establecida exitosamente
-- 🚀 API de Productos lista para recibir peticiones en http://localhost:8080
-
-### Probar Endpoints
-Usa Postman, Insomnia o curl para probar los endpoints (ver sección "Endpoints disponibles").
-
----
-
-## 🌐 Endpoints disponibles
-
-| Método | Endpoint                    | Descripción                     |
-| ------ | --------------------------- | ------------------------------- |
-| POST   | `/api/productos`            | Crear un nuevo producto          |
-| GET    | `/api/productos/all`        | Obtener todos los productos      |
-| GET    | `/api/productos/{id}`       | Obtener un producto por ID       |
-| GET    | `/api/productos/codigo/{code}` | Buscar producto por código     |
-| PUT    | `/api/productos/{id}`       | Actualizar un producto           |
-| DELETE | `/api/productos/{id}`       | Eliminar un producto             |
-| GET    | `/api/productos/test`       | Endpoint de prueba               |
-
-### 💡 Optimización de Conexiones
-
-Este proyecto está **optimizado para bases de datos con límites de conexiones** (como Clever Cloud):
-
-- **Pool limitado a 2 conexiones** (máximo seguro para límite de 5)
-- **Timeouts ajustados** para evitar bloqueos
-- **Manejo automático de recursos** con try-with-resources
-- **Logging activado** para monitorear estado del pool
-
-#### Script de Pruebas
-Para verificar la optimización de conexiones:
+### Opción B: MySQL con Docker
 
 ```bash
-# Ejecutar script completo de pruebas
-./test-connection-optimization.sh
+docker-compose up -d     # levanta MySQL y corre init.sql
+mvn spring-boot:run
 ```
 
-El script prueba todos los endpoints y muestra el estado de las conexiones.
+### Opción C: Jar compilado (consume poca memoria)
+
+```bash
+mvn package -DskipTests
+java -Xmx256m -jar target/producto-api-1.0-SNAPSHOT.jar
+```
+
+La API queda en `http://localhost:8080`.
 
 ---
 
-## 📦 Ejemplo de JSON (Producto)
+## 🌐 Endpoints
+
+### Productos – `/api/productos`
+
+| Método | Endpoint | Descripción |
+|--------|----------|-------------|
+| GET | `/api/productos/all` | Todos los productos |
+| GET | `/api/productos/{id}` | Un producto por ID |
+| GET | `/api/productos/codigo/{code}` | Búsqueda parcial por código, nombre o categoría |
+| GET | `/api/productos/filtrar?articulo=&categoria=&codigo=&proveedorId=` | Filtro combinado |
+| POST | `/api/productos` | Crear un producto |
+| PUT | `/api/productos/{id}` | Actualizar un producto (si se envía `porcentaje`, aplica ese aumento al precio y redondea a múltiplos de $50) |
+| DELETE | `/api/productos/{id}` | Eliminar un producto |
+| GET | `/api/productos/test` | Prueba de conexión |
+
+### Proveedores – `/api/proveedores`
+
+| Método | Endpoint | Descripción |
+|--------|----------|-------------|
+| GET | `/api/proveedores/all` | Todos los proveedores |
+| GET | `/api/proveedores/{id}` | Un proveedor |
+| POST | `/api/proveedores` | Crear |
+| PUT | `/api/proveedores/{id}` | Renombrar |
+| DELETE | `/api/proveedores/{id}` | Eliminar (sus productos quedan sin proveedor) |
+
+### Ventas – `/api/ventas`
+
+| Método | Endpoint | Descripción |
+|--------|----------|-------------|
+| POST | `/api/ventas` | Registra una venta y descuenta el stock. Con `clienteId`, la anota como fiada en la cuenta del cliente |
+| GET | `/api/ventas?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` | Ventas del período con su detalle (sin parámetros: últimos 30 días) |
 
 ```json
 {
-  "articulo": "Yerba Mate",
-  "categoria": "Alimentos",
-  "precio": 1200.50,
-  "stock": 50,
-  "codigo": 123456
+  "descuento": 200,
+  "clienteId": null,
+  "items": [
+    { "productoId": 382, "codigo": "31", "articulo": "Bonaqua Pet c/g 1500cc", "precioUnitario": 2600, "cantidad": 2 }
+  ]
 }
 ```
 
+### Clientes (fiado) – `/api/clientes`
+
+| Método | Endpoint | Descripción |
+|--------|----------|-------------|
+| GET | `/api/clientes` | Clientes con su saldo, primero los que más deben |
+| GET | `/api/clientes/{id}` | Un cliente con su saldo |
+| POST | `/api/clientes` | Crear (`nombre`, `telefono` opcional) |
+| PUT | `/api/clientes/{id}` | Editar nombre o teléfono |
+| DELETE | `/api/clientes/{id}` | Borrar (solo si no debe nada) |
+| GET | `/api/clientes/{id}/movimientos` | Compras fiadas (con detalle) y pagos |
+| POST | `/api/clientes/{id}/pagos` | Registrar un pago: `{ "monto": 5000, "nota": "a cuenta" }` |
+
 ---
 
-## 🧠 Notas finales
+## 💡 Optimización de conexiones
 
-* El proyecto está diseñado para ser fácilmente extensible.
-* Se puede agregar paginación, DTOs y manejo centralizado de excepciones.
-* Ideal como base para integraciones con frontend o sistemas de gestión más complejos.
+Pensado para bases con pocas conexiones disponibles (como Clever Cloud):
+
+* Pool limitado a 2 conexiones.
+* Timeouts ajustados para evitar bloqueos.
+* Recursos cerrados automáticamente con try-with-resources.
+
+Para probar los endpoints y ver el estado del pool: `./test-connection-optimization.sh`.
 
 ---
 
