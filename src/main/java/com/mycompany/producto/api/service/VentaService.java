@@ -1,5 +1,6 @@
 package com.mycompany.producto.api.service;
 
+import com.mycompany.producto.api.dao.ClienteDAO;
 import com.mycompany.producto.api.dao.VentaDAO;
 import com.mycompany.producto.api.model.Venta;
 import com.mycompany.producto.api.model.VentaItem;
@@ -17,9 +18,11 @@ public class VentaService {
     private static final ZoneId ZONA = ZoneId.of("America/Argentina/Buenos_Aires");
 
     private final VentaDAO ventaDAO;
+    private final ClienteDAO clienteDAO;
 
-    public VentaService(VentaDAO ventaDAO) {
+    public VentaService(VentaDAO ventaDAO, ClienteDAO clienteDAO) {
         this.ventaDAO = ventaDAO;
+        this.clienteDAO = clienteDAO;
     }
 
     /** Valida la venta, recalcula los importes en el servidor y la registra. */
@@ -56,6 +59,9 @@ public class VentaService {
         venta.setCantidadArticulos(articulos);
 
         try {
+            if (venta.getClienteId() != null && clienteDAO.leer(venta.getClienteId()) == null) {
+                throw new IllegalArgumentException("El cliente de la venta fiada no existe");
+            }
             ventaDAO.crear(venta);
             return venta;
         } catch (SQLException e) {
@@ -73,6 +79,10 @@ public class VentaService {
         } catch (SQLException e) {
             throw new RuntimeException("Error al leer las ventas: " + e.getMessage(), e);
         }
+    }
+
+    public LocalDateTime ahora() {
+        return LocalDateTime.now(ZONA).withNano(0);
     }
 
     public LocalDate hoy() {

@@ -12,6 +12,9 @@ public class Venta {
     private Double descuento;
     private Double total;
     private Integer cantidadArticulos;
+    // Solo en ventas fiadas: a qué cliente se anotó
+    private Long clienteId;
+    private String clienteNombre;
     private List<VentaItem> items = new ArrayList<>();
 
     public Venta() {
@@ -63,6 +66,22 @@ public class Venta {
 
     public void setCantidadArticulos(Integer cantidadArticulos) {
         this.cantidadArticulos = cantidadArticulos;
+    }
+
+    public Long getClienteId() {
+        return clienteId;
+    }
+
+    public void setClienteId(Long clienteId) {
+        this.clienteId = clienteId;
+    }
+
+    public String getClienteNombre() {
+        return clienteNombre;
+    }
+
+    public void setClienteNombre(String clienteNombre) {
+        this.clienteNombre = clienteNombre;
     }
 
     public List<VentaItem> getItems() {

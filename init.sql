@@ -22,7 +22,9 @@ CREATE TABLE IF NOT EXISTS venta (
     descuento DOUBLE NOT NULL DEFAULT 0,
     total DOUBLE NOT NULL,
     cantidad_articulos INT NOT NULL,
-    INDEX idx_venta_fecha (fecha)
+    cliente_id BIGINT NULL,
+    INDEX idx_venta_fecha (fecha),
+    INDEX idx_venta_cliente (cliente_id)
 );
 
 CREATE TABLE IF NOT EXISTS venta_item (
@@ -36,4 +38,25 @@ CREATE TABLE IF NOT EXISTS venta_item (
     subtotal DOUBLE NOT NULL,
     INDEX idx_venta_item_producto (producto_id),
     FOREIGN KEY (venta_id) REFERENCES venta(id) ON DELETE CASCADE
+);
+
+-- Fiado: clientes con cuenta corriente
+CREATE TABLE IF NOT EXISTS cliente (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    nombre VARCHAR(100) NOT NULL,
+    telefono VARCHAR(40),
+    creado DATETIME NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS cuenta_movimiento (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    cliente_id BIGINT NOT NULL,
+    fecha DATETIME NOT NULL,
+    tipo VARCHAR(10) NOT NULL,
+    monto DOUBLE NOT NULL,
+    venta_id BIGINT NULL,
+    nota VARCHAR(200),
+    INDEX idx_mov_cliente (cliente_id, fecha),
+    FOREIGN KEY (cliente_id) REFERENCES cliente(id) ON DELETE CASCADE,
+    FOREIGN KEY (venta_id) REFERENCES venta(id) ON DELETE SET NULL
 );

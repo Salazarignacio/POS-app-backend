@@ -1,5 +1,6 @@
 package com.mycompany.producto.api.dao;
 
+import com.mycompany.producto.api.model.Movimiento;
 import com.mycompany.producto.api.model.Venta;
 import com.mycompany.producto.api.model.VentaItem;
 import jakarta.annotation.PostConstruct;
@@ -64,7 +65,7 @@ public class VentaDAO {
      * todo en una sola transacción: si algo falla no queda nada a medias.
      */
     public void crear(Venta venta) throws SQLException {
-        String sqlVenta = "INSERT INTO venta (fecha, subtotal, descuento, total, cantidad_articulos) VALUES (?, ?, ?, ?, ?)";
+        String sqlVenta = "INSERT INTO venta (fecha, subtotal, descuento, total, cantidad_articulos, cliente_id) VALUES (?, ?, ?, ?, ?, ?)";
         String sqlItem = "INSERT INTO venta_item (venta_id, producto_id, codigo, articulo, precio_unitario, cantidad, subtotal) VALUES (?, ?, ?, ?, ?, ?, ?)";
         // El stock baja hasta 0 como mínimo: la base no admite negativos y una venta
         // nunca debe rechazarse porque el stock cargado no esté al día.
@@ -79,6 +80,11 @@ public class VentaDAO {
                     stmt.setDouble(3, venta.getDescuento());
                     stmt.setDouble(4, venta.getTotal());
                     stmt.setInt(5, venta.getCantidadArticulos());
+                    if (venta.getClienteId() != null) {
+                        stmt.setLong(6, venta.getClienteId());
+                    } else {
+                        stmt.setNull(6, Types.BIGINT);
+                    }
                     stmt.executeUpdate();
                     try (ResultSet rs = stmt.getGeneratedKeys()) {
                         if (!rs.next()) {
@@ -116,6 +122,16 @@ public class VentaDAO {
                         }
                     }
                 }
+                // Venta fiada: se anota la deuda en la cuenta del cliente, en la misma transacción
+                if (venta.getClienteId() != null) {
+                    Movimiento m = new Movimiento();
+                    m.setClienteId(venta.getClienteId());
+                    m.setFecha(venta.getFecha());
+                    m.setTipo(Movimiento.COMPRA);
+                    m.setMonto(venta.getTotal());
+                    m.setVentaId(venta.getId());
+                    ClienteDAO.insertarMovimiento(conn, m);
+                }
                 conn.commit();
             } catch (SQLException e) {
                 conn.rollback();
@@ -128,7 +144,8 @@ public class VentaDAO {
 
     /** Ventas con fecha en [desde, hasta), de la más nueva a la más vieja, con sus renglones. */
     public List<Venta> leerEntre(LocalDateTime desde, LocalDateTime hasta) throws SQLException {
-        String sqlVentas = "SELECT * FROM venta WHERE fecha >= ? AND fecha < ? ORDER BY fecha DESC, id DESC";
+        String sqlVentas = "SELECT v.*, c.nombre AS cliente_nombre FROM venta v LEFT JOIN cliente c ON c.id = v.cliente_id"
+                + " WHERE v.fecha >= ? AND v.fecha < ? ORDER BY v.fecha DESC, v.id DESC";
         String sqlItems = "SELECT vi.* FROM venta_item vi JOIN venta v ON v.id = vi.venta_id"
                 + " WHERE v.fecha >= ? AND v.fecha < ? ORDER BY vi.id";
 
@@ -146,6 +163,9 @@ public class VentaDAO {
                         v.setDescuento(rs.getDouble("descuento"));
                         v.setTotal(rs.getDouble("total"));
                         v.setCantidadArticulos(rs.getInt("cantidad_articulos"));
+                        long clienteId = rs.getLong("cliente_id");
+                        v.setClienteId(rs.wasNull() ? null : clienteId);
+                        v.setClienteNombre(rs.getString("cliente_nombre"));
                         porId.put(v.getId(), v);
                     }
                 }

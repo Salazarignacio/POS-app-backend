@@ -1,0 +1,89 @@
+package com.mycompany.producto.api.model;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Movimiento de la cuenta de un cliente: una compra fiada o un pago. */
+public class Movimiento {
+
+    public static final String COMPRA = "compra";
+    public static final String PAGO = "pago";
+
+    private Long id;
+    private Long clienteId;
+    private LocalDateTime fecha;
+    private String tipo;
+    private Double monto;
+    private Long ventaId;
+    private String nota;
+    // Detalle de la venta, solo en las compras
+    private List<VentaItem> items = new ArrayList<>();
+
+    public Movimiento() {
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public Long getClienteId() {
+        return clienteId;
+    }
+
+    public void setClienteId(Long clienteId) {
+        this.clienteId = clienteId;
+    }
+
+    public LocalDateTime getFecha() {
+        return fecha;
+    }
+
+    public void setFecha(LocalDateTime fecha) {
+        this.fecha = fecha;
+    }
+
+    public String getTipo() {
+        return tipo;
+    }
+
+    public void setTipo(String tipo) {
+        this.tipo = tipo;
+    }
+
+    public Double getMonto() {
+        return monto;
+    }
+
+    public void setMonto(Double monto) {
+        this.monto = monto;
+    }
+
+    public Long getVentaId() {
+        return ventaId;
+    }
+
+    public void setVentaId(Long ventaId) {
+        this.ventaId = ventaId;
+    }
+
+    public String getNota() {
+        return nota;
+    }
+
+    public void setNota(String nota) {
+        this.nota = nota;
+    }
+
+    public List<VentaItem> getItems() {
+        return items;
+    }
+
+    public void setItems(List<VentaItem> items) {
+        this.items = items;
+    }
+}
