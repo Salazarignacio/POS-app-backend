@@ -152,7 +152,6 @@ La API queda en `http://localhost:8080`.
 | POST | `/api/productos` | Crear un producto |
 | PUT | `/api/productos/{id}` | Actualizar un producto (si se envía `porcentaje`, aplica ese aumento al precio y redondea a múltiplos de $50) |
 | DELETE | `/api/productos/{id}` | Eliminar un producto |
-| GET | `/api/productos/test` | Prueba de conexión |
 
 ### Proveedores – `/api/proveedores`
 
@@ -203,7 +202,19 @@ Pensado para bases con pocas conexiones disponibles (como Clever Cloud):
 * Timeouts ajustados para evitar bloqueos.
 * Recursos cerrados automáticamente con try-with-resources.
 
-Para probar los endpoints y ver el estado del pool: `./test-connection-optimization.sh`.
+---
+
+## 🧪 Tests
+
+```bash
+mvn test
+```
+
+* **`VentaServiceTest`** (JUnit 5 + Mockito): los importes se recalculan en el servidor, límites del descuento, validaciones, ventas fiadas y hora de Argentina.
+* **`SeguridadTest`** (`@WebMvcTest` + MockMvc): consultar es público, cambiar datos pide token, login, límite de intentos, CORS y errores que no se confunden con 401.
+* **`IaServiceTest`** y **`LimiteDeUsoTest`**: modelos permitidos y límites de uso de la IA.
+
+No necesitan base de datos ni conexión a internet.
 
 ---
 
