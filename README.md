@@ -84,7 +84,7 @@ Se definen en `src/main/resources/application.properties` con la sintaxis `${VAR
 | `GEMINI_API_KEY` | Key de Gemini, solo para leer PDF | *(vacía: leer PDF responde 503)* |
 | `IA_ANON_PER_IP` / `IA_ANON_TOTAL` | Pedidos de IA por minuto sin sesión (por IP / en total) | `10` / `30` |
 
-En Fly.io se cargan con `fly secrets set NOMBRE=valor`.
+En Render se cargan en el servicio, en **Environment** → **Environment Variables**.
 
 ---
 
