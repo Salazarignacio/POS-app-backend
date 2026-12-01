@@ -1,0 +1,79 @@
+package com.salazarignacio.pos.controller;
+
+import com.salazarignacio.pos.config.LimiteDeUso;
+import jakarta.servlet.http.HttpServletRequest;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/auth")
+public class AuthController {
+
+    public record LoginRequest(String usuario, String contrasena) {}
+
+    private final AuthenticationManager authManager;
+    private final JwtEncoder jwtEncoder;
+    private final Duration duracion;
+    // Frena a quien intente adivinar la contraseña: 5 intentos por minuto por IP
+    private final LimiteDeUso intentos = new LimiteDeUso(5);
+
+    public AuthController(AuthenticationManager authManager, JwtEncoder jwtEncoder,
+            @Value("${app.auth.token-hours:12}") long horas) {
+        this.authManager = authManager;
+        this.jwtEncoder = jwtEncoder;
+        this.duracion = Duration.ofHours(horas);
+    }
+
+    /** Valida usuario y contraseña y devuelve un token JWT para mandar en el header Authorization. */
+    @PostMapping("/login")
+    public ResponseEntity<?> login(@RequestBody LoginRequest req, HttpServletRequest request) {
+        if (!intentos.permitir(LimiteDeUso.ipDe(request))) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .body(Map.of("error", "Demasiados intentos. Esperá un minuto y probá de nuevo."));
+        }
+        if (req == null || req.usuario() == null || req.contrasena() == null) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Faltan usuario o contraseña"));
+        }
+        Authentication auth;
+        try {
+            auth = authManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(req.usuario().trim(), req.contrasena()));
+        } catch (AuthenticationException e) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("error", "Usuario o contraseña incorrectos"));
+        }
+
+        Instant ahora = Instant.now();
+        Instant vence = ahora.plus(duracion);
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .issuer("pos-api")
+                .subject(auth.getName())
+                .issuedAt(ahora)
+                .expiresAt(vence)
+                .build();
+        JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
+        String token = jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+
+        return ResponseEntity.ok(Map.of(
+                "token", token,
+                "usuario", auth.getName(),
+                "vence", vence.toString()));
+    }
+}

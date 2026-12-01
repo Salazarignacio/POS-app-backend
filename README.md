@@ -18,6 +18,7 @@ El frontend que la consume es [POS-app-frontend](https://github.com/Salazarignac
 
 * Java 17+
 * Spring Boot 3.2
+* Spring Security con JWT
 * JDBC (sin ORM) con pool HikariCP
 * Maven
 * MySQL / MariaDB
@@ -70,6 +71,35 @@ Se definen en `src/main/resources/application.properties` con la sintaxis `${VAR
 
 > ⚠️ Nunca subas credenciales reales al repositorio. Usá variables de entorno o un `.env` local.
 
+### Seguridad e IA
+
+| Variable | Descripción | Valor por defecto |
+|----------|-------------|-------------------|
+| `ADMIN_USER` | Usuario que puede hacer cambios | `admin` |
+| `ADMIN_PASSWORD` | Su contraseña | *(vacía: se genera una al azar y se muestra una vez en el log)* |
+| `JWT_SECRET` | Clave para firmar los tokens (mínimo 32 caracteres) | *(vacía: se genera al arrancar y los tokens vencen al reiniciar)* |
+| `TOKEN_HOURS` | Duración de la sesión, en horas | `12` |
+| `CORS_ORIGINS` | Orígenes que pueden llamar a la API (separados por coma, admite `*`) | `http://localhost:*,https://*.vercel.app` |
+| `GROQ_API_KEY` | Key de Groq para el asistente y la carga con IA | *(vacía: la IA responde 503)* |
+| `GEMINI_API_KEY` | Key de Gemini, solo para leer PDF | *(vacía: leer PDF responde 503)* |
+| `IA_ANON_PER_IP` / `IA_ANON_TOTAL` | Pedidos de IA por minuto sin sesión (por IP / en total) | `10` / `30` |
+
+En Fly.io se cargan con `fly secrets set NOMBRE=valor`.
+
+---
+
+## 🔐 Seguridad
+
+La API funciona como **demo pública de solo lectura**:
+
+* **Sin sesión**: se puede consultar todo (`GET`) y usar la IA, con un límite de pedidos por minuto para que nadie gaste la cuota.
+* **Con sesión**: crear, editar, borrar, vender y registrar pagos. Se inicia sesión con `POST /api/auth/login` y el token JWT se manda en el header `Authorization: Bearer <token>`.
+* **Las API keys de IA quedan en el servidor**: el frontend llama a `/api/ia/groq` y `/api/ia/gemini`, y el backend agrega la key. Solo se aceptan los modelos configurados.
+* El login admite 5 intentos por minuto por IP.
+* Sin cookies ni sesión en el servidor (stateless), así que no hace falta protección CSRF.
+
+Implementado con **Spring Security** y su soporte de JWT (`oauth2-resource-server`), con usuario y contraseña (BCrypt) definidos por variables de entorno.
+
 ---
 
 ## ▶️ Ejecución
@@ -100,6 +130,16 @@ La API queda en `http://localhost:8080`.
 ---
 
 ## 🌐 Endpoints
+
+### Sesión e IA – `/api/auth`, `/api/ia`
+
+| Método | Endpoint | Descripción |
+|--------|----------|-------------|
+| POST | `/api/auth/login` | `{ "usuario", "contrasena" }` → `{ "token", "usuario", "vence" }` |
+| POST | `/api/ia/groq` | Mismo cuerpo que la API de chat de Groq; el servidor agrega la key |
+| POST | `/api/ia/gemini` | `{ "model", "contents" }` como `generateContent` de Gemini (para leer PDF) |
+
+> Los endpoints que modifican datos (`POST`, `PUT`, `DELETE` de abajo) piden el token.
 
 ### Productos – `/api/productos`
 
