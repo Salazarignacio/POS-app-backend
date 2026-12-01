@@ -22,3 +22,12 @@ Thumbs.db
 resources/application.properties
 .idea/dataSources.xml
 .idea/dataSources.local.xml
+
+# Build e IDE
+*.class
+*.jar
+.idea/
+.settings/
+.classpath
+.project
+.vscode/
