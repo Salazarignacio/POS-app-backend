@@ -6,6 +6,7 @@ import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -24,9 +25,9 @@ public class ProductoController {
     private ProductoService pService;
 
     @PostMapping
-    public ResponseEntity<?> crearProducto(@RequestBody Producto producto) throws Exception {
+    public ResponseEntity<?> crearProducto(@RequestBody Producto producto, Authentication auth) throws Exception {
         try {
-            pService.save(producto);
+            pService.save(producto, auth.getName());
             return ResponseEntity.status(HttpStatus.CREATED).body(producto);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(e.getMessage());
@@ -54,9 +55,10 @@ public class ProductoController {
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<String> ActualizarProducto(@PathVariable int id, @RequestBody Producto producto) throws Exception {
+    public ResponseEntity<String> ActualizarProducto(@PathVariable int id, @RequestBody Producto producto,
+            Authentication auth) throws Exception {
         try {
-            pService.update(id, producto);
+            pService.update(id, producto, auth.getName());
             return ResponseEntity.ok("Producto actualizado");
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(e.getMessage());
@@ -67,9 +69,9 @@ public class ProductoController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<String> EliminarProducto(@PathVariable int id) throws Exception {
+    public ResponseEntity<String> EliminarProducto(@PathVariable int id, Authentication auth) throws Exception {
         try {
-            pService.delete(id);
+            pService.delete(id, auth.getName());
             return ResponseEntity.noContent().build();
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().build();

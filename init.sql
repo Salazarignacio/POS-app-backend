@@ -125,3 +125,39 @@ CREATE TABLE IF NOT EXISTS anulacion (
     INDEX idx_anulacion_turno (turno_id),
     INDEX idx_anulacion_fecha (fecha)
 );
+
+-- Control de stock: cada cambio de stock o precio (venta, entrada, conteo, edición, alta, baja)
+CREATE TABLE IF NOT EXISTS stock_movimiento (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    fecha DATETIME NOT NULL,
+    producto_id BIGINT NULL,
+    codigo VARCHAR(100),
+    articulo VARCHAR(100),
+    tipo VARCHAR(10) NOT NULL,
+    cantidad INT NOT NULL DEFAULT 0,
+    stock_antes INT NULL,
+    stock_despues INT NULL,
+    precio_antes DOUBLE NULL,
+    precio_despues DOUBLE NULL,
+    usuario VARCHAR(100),
+    venta_id BIGINT NULL,
+    conteo_id BIGINT NULL,
+    nota VARCHAR(200),
+    INDEX idx_stock_mov_fecha (fecha),
+    INDEX idx_stock_mov_producto (producto_id),
+    INDEX idx_stock_mov_conteo (conteo_id)
+);
+
+-- Conteos de inventario con sus faltantes y sobrantes (a precio de venta)
+CREATE TABLE IF NOT EXISTS conteo (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    fecha DATETIME NOT NULL,
+    usuario VARCHAR(100),
+    nota VARCHAR(200),
+    productos INT NOT NULL DEFAULT 0,
+    unidades_faltantes INT NOT NULL DEFAULT 0,
+    monto_faltante DOUBLE NOT NULL DEFAULT 0,
+    unidades_sobrantes INT NOT NULL DEFAULT 0,
+    monto_sobrante DOUBLE NOT NULL DEFAULT 0,
+    INDEX idx_conteo_fecha (fecha)
+);

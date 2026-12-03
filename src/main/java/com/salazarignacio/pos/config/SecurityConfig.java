@@ -88,6 +88,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/turnos/actual").hasAnyRole(ADMIN, CAJERO)
                         .requestMatchers(HttpMethod.POST, "/api/turnos", "/api/turnos/actual/**").hasAnyRole(ADMIN, CAJERO)
                         .requestMatchers("/api/turnos/**").hasRole(ADMIN)
+                        // Control de stock (movimientos, entradas y conteos): solo administradores
+                        .requestMatchers("/api/stock/**").hasRole(ADMIN)
                         .requestMatchers(HttpMethod.GET, "/api/ventas/**")
                         .access((quien, ctx) -> new org.springframework.security.authorization.AuthorizationDecision(
                                 ventasPublicas || esAdmin(quien.get())))

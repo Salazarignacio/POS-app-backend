@@ -1,0 +1,441 @@
+package com.salazarignacio.pos.dao;
+
+import com.salazarignacio.pos.model.Conteo;
+import com.salazarignacio.pos.model.StockCarga;
+import com.salazarignacio.pos.model.StockMovimiento;
+import jakarta.annotation.PostConstruct;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.sql.Types;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import javax.sql.DataSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Repository;
+
+/**
+ * Movimientos de stock y precio, entradas de mercadería y conteos de inventario.
+ * Cada cambio del stock se hace bloqueando la fila del producto (SELECT ... FOR UPDATE), así el "antes"
+ * y el "después" que quedan registrados son exactos aunque se venda al mismo tiempo.
+ */
+@Repository
+public class StockDAO {
+
+    /** Lo que había en un producto al bloquearlo. */
+    public record Fila(long id, String codigo, String articulo, int stock, double precio) {}
+
+    /** Resultado de una entrada o conteo que no encontró un producto (se borró mientras tanto). */
+    public static class ProductoInexistenteException extends SQLException {
+        public ProductoInexistenteException(long id) {
+            super("No existe el producto " + id);
+        }
+    }
+
+    @Autowired
+    private DataSource dataSource;
+
+    // Se inyecta para que la tabla venta exista antes (los movimientos de venta la referencian por id)
+    @Autowired
+    private VentaDAO ventaDAO;
+
+    @PostConstruct
+    public void crearTablas() throws SQLException {
+        String movimientos = "CREATE TABLE IF NOT EXISTS stock_movimiento ("
+                + " id BIGINT PRIMARY KEY AUTO_INCREMENT,"
+                + " fecha DATETIME NOT NULL,"
+                + " producto_id BIGINT NULL,"
+                + " codigo VARCHAR(100),"
+                + " articulo VARCHAR(100),"
+                + " tipo VARCHAR(10) NOT NULL,"
+                + " cantidad INT NOT NULL DEFAULT 0,"
+                + " stock_antes INT NULL,"
+                + " stock_despues INT NULL,"
+                + " precio_antes DOUBLE NULL,"
+                + " precio_despues DOUBLE NULL,"
+                + " usuario VARCHAR(100),"
+                + " venta_id BIGINT NULL,"
+                + " conteo_id BIGINT NULL,"
+                + " nota VARCHAR(200),"
+                + " INDEX idx_stock_mov_fecha (fecha),"
+                + " INDEX idx_stock_mov_producto (producto_id),"
+                + " INDEX idx_stock_mov_conteo (conteo_id)"
+                + ")";
+        String conteos = "CREATE TABLE IF NOT EXISTS conteo ("
+                + " id BIGINT PRIMARY KEY AUTO_INCREMENT,"
+                + " fecha DATETIME NOT NULL,"
+                + " usuario VARCHAR(100),"
+                + " nota VARCHAR(200),"
+                + " productos INT NOT NULL DEFAULT 0,"
+                + " unidades_faltantes INT NOT NULL DEFAULT 0,"
+                + " monto_faltante DOUBLE NOT NULL DEFAULT 0,"
+                + " unidades_sobrantes INT NOT NULL DEFAULT 0,"
+                + " monto_sobrante DOUBLE NOT NULL DEFAULT 0,"
+                + " INDEX idx_conteo_fecha (fecha)"
+                + ")";
+        try (Connection conn = dataSource.getConnection(); Statement stmt = conn.createStatement()) {
+            stmt.execute(movimientos);
+            stmt.execute(conteos);
+            permitirStockNegativo(stmt);
+        }
+    }
+
+    /**
+     * El stock puede quedar negativo: si se vende más de lo que dice el sistema, el número negativo muestra
+     * el faltante en vez de taparlo con 0. Si la columna se creó sin signo, se cambia.
+     */
+    private static void permitirStockNegativo(Statement stmt) throws SQLException {
+        try (ResultSet rs = stmt.executeQuery("SELECT COLUMN_TYPE FROM information_schema.COLUMNS"
+                + " WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'producto' AND COLUMN_NAME = 'stock'")) {
+            if (!rs.next() || !rs.getString(1).toLowerCase().contains("unsigned")) {
+                return;
+            }
+        }
+        stmt.execute("ALTER TABLE producto MODIFY COLUMN stock INT NOT NULL DEFAULT 0");
+    }
+
+    // ----- Piezas que usan otras transacciones (venta) -----
+
+    /** Bloquea la fila del producto hasta el fin de la transacción. Null si no existe. */
+    public static Fila bloquear(Connection conn, long productoId) throws SQLException {
+        try (PreparedStatement stmt = conn.prepareStatement(
+                "SELECT id, codigo, articulo, stock, precio FROM producto WHERE id = ? FOR UPDATE")) {
+            stmt.setLong(1, productoId);
+            try (ResultSet rs = stmt.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                return new Fila(rs.getLong("id"), rs.getString("codigo"), rs.getString("articulo"),
+                        rs.getInt("stock"), rs.getDouble("precio"));
+            }
+        }
+    }
+
+    public static void fijarStock(Connection conn, long productoId, int stock) throws SQLException {
+        try (PreparedStatement stmt = conn.prepareStatement("UPDATE producto SET stock = ? WHERE id = ?")) {
+            stmt.setInt(1, stock);
+            stmt.setLong(2, productoId);
+            stmt.executeUpdate();
+        }
+    }
+
+    /** Movimiento de stock a partir de la fila bloqueada: cantidad es el cambio (con signo). */
+    public static StockMovimiento movimiento(Fila fila, String tipo, int cantidad, LocalDateTime fecha, String usuario) {
+        StockMovimiento m = new StockMovimiento();
+        m.setFecha(fecha);
+        m.setProductoId(fila.id());
+        m.setCodigo(fila.codigo());
+        m.setArticulo(fila.articulo());
+        m.setTipo(tipo);
+        m.setCantidad(cantidad);
+        m.setStockAntes(fila.stock());
+        m.setStockDespues(fila.stock() + cantidad);
+        m.setUsuario(usuario);
+        return m;
+    }
+
+    public static void insertar(Connection conn, StockMovimiento m) throws SQLException {
+        String sql = "INSERT INTO stock_movimiento (fecha, producto_id, codigo, articulo, tipo, cantidad, stock_antes,"
+                + " stock_despues, precio_antes, precio_despues, usuario, venta_id, conteo_id, nota)"
+                + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        try (PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            stmt.setObject(1, m.getFecha());
+            setLong(stmt, 2, m.getProductoId());
+            stmt.setString(3, recortar(m.getCodigo(), 100));
+            stmt.setString(4, recortar(m.getArticulo(), 100));
+            stmt.setString(5, m.getTipo());
+            stmt.setInt(6, m.getCantidad() == null ? 0 : m.getCantidad());
+            setInt(stmt, 7, m.getStockAntes());
+            setInt(stmt, 8, m.getStockDespues());
+            setDouble(stmt, 9, m.getPrecioAntes());
+            setDouble(stmt, 10, m.getPrecioDespues());
+            stmt.setString(11, m.getUsuario());
+            setLong(stmt, 12, m.getVentaId());
+            setLong(stmt, 13, m.getConteoId());
+            stmt.setString(14, recortar(m.getNota(), 200));
+            stmt.executeUpdate();
+            try (ResultSet rs = stmt.getGeneratedKeys()) {
+                if (rs.next()) {
+                    m.setId(rs.getLong(1));
+                }
+            }
+        }
+    }
+
+    /** Guarda un movimiento suelto (alta, edición o baja de un producto). */
+    public void registrar(StockMovimiento m) throws SQLException {
+        try (Connection conn = dataSource.getConnection()) {
+            insertar(conn, m);
+        }
+    }
+
+    // ----- Entradas y conteos -----
+
+    /** Suma la mercadería que llegó, en una sola transacción. */
+    public List<StockMovimiento> entrada(StockCarga carga, String usuario, LocalDateTime fecha) throws SQLException {
+        List<StockMovimiento> hechos = new ArrayList<>();
+        try (Connection conn = dataSource.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                for (StockCarga.Renglon r : carga.getItems()) {
+                    Fila fila = bloquear(conn, r.getProductoId());
+                    if (fila == null) {
+                        throw new ProductoInexistenteException(r.getProductoId());
+                    }
+                    StockMovimiento m = movimiento(fila, StockMovimiento.ENTRADA, r.getCantidad(), fecha, usuario);
+                    m.setNota(carga.getNota());
+                    fijarStock(conn, fila.id(), m.getStockDespues());
+                    insertar(conn, m);
+                    hechos.add(m);
+                }
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        }
+        return hechos;
+    }
+
+    /**
+     * Ajusta el stock de cada producto contado a lo que se contó y registra la diferencia.
+     * Los faltantes y sobrantes se valoran al precio de venta actual.
+     */
+    public Conteo conteo(StockCarga carga, String usuario, LocalDateTime fecha) throws SQLException {
+        Conteo c = new Conteo();
+        c.setFecha(fecha);
+        c.setUsuario(usuario);
+        c.setNota(recortar(carga.getNota(), 200));
+        try (Connection conn = dataSource.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                try (PreparedStatement stmt = conn.prepareStatement(
+                        "INSERT INTO conteo (fecha, usuario, nota) VALUES (?, ?, ?)", Statement.RETURN_GENERATED_KEYS)) {
+                    stmt.setObject(1, fecha);
+                    stmt.setString(2, usuario);
+                    stmt.setString(3, c.getNota());
+                    stmt.executeUpdate();
+                    try (ResultSet rs = stmt.getGeneratedKeys()) {
+                        rs.next();
+                        c.setId(rs.getLong(1));
+                    }
+                }
+
+                int faltan = 0;
+                int sobran = 0;
+                double montoFaltante = 0;
+                double montoSobrante = 0;
+                for (StockCarga.Renglon r : carga.getItems()) {
+                    Fila fila = bloquear(conn, r.getProductoId());
+                    if (fila == null) {
+                        throw new ProductoInexistenteException(r.getProductoId());
+                    }
+                    int diferencia = r.getCantidad() - fila.stock();
+                    StockMovimiento m = movimiento(fila, StockMovimiento.CONTEO, diferencia, fecha, usuario);
+                    m.setConteoId(c.getId());
+                    m.setPrecioAntes(fila.precio());
+                    m.setNota(c.getNota());
+                    if (diferencia != 0) {
+                        fijarStock(conn, fila.id(), r.getCantidad());
+                    }
+                    insertar(conn, m);
+                    c.getDetalle().add(m);
+                    if (diferencia < 0) {
+                        faltan += -diferencia;
+                        montoFaltante += -diferencia * fila.precio();
+                    } else {
+                        sobran += diferencia;
+                        montoSobrante += diferencia * fila.precio();
+                    }
+                }
+                c.setProductos(c.getDetalle().size());
+                c.setUnidadesFaltantes(faltan);
+                c.setMontoFaltante(redondear(montoFaltante));
+                c.setUnidadesSobrantes(sobran);
+                c.setMontoSobrante(redondear(montoSobrante));
+
+                try (PreparedStatement stmt = conn.prepareStatement("UPDATE conteo SET productos = ?, unidades_faltantes = ?,"
+                        + " monto_faltante = ?, unidades_sobrantes = ?, monto_sobrante = ? WHERE id = ?")) {
+                    stmt.setInt(1, c.getProductos());
+                    stmt.setInt(2, faltan);
+                    stmt.setDouble(3, c.getMontoFaltante());
+                    stmt.setInt(4, sobran);
+                    stmt.setDouble(5, c.getMontoSobrante());
+                    stmt.setLong(6, c.getId());
+                    stmt.executeUpdate();
+                }
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        }
+        return c;
+    }
+
+    // ----- Consultas -----
+
+    /** Movimientos en [desde, hasta), del más nuevo al más viejo. Filtros opcionales por producto y tipo. */
+    public List<StockMovimiento> movimientos(LocalDateTime desde, LocalDateTime hasta, Long productoId, String tipo,
+            int limite) throws SQLException {
+        StringBuilder sql = new StringBuilder("SELECT * FROM stock_movimiento WHERE fecha >= ? AND fecha < ?");
+        if (productoId != null) {
+            sql.append(" AND producto_id = ?");
+        }
+        if (tipo != null) {
+            sql.append(" AND tipo = ?");
+        }
+        sql.append(" ORDER BY fecha DESC, id DESC LIMIT ?");
+        try (Connection conn = dataSource.getConnection(); PreparedStatement stmt = conn.prepareStatement(sql.toString())) {
+            int i = 1;
+            stmt.setObject(i++, desde);
+            stmt.setObject(i++, hasta);
+            if (productoId != null) {
+                stmt.setLong(i++, productoId);
+            }
+            if (tipo != null) {
+                stmt.setString(i++, tipo);
+            }
+            stmt.setInt(i, limite);
+            return leerMovimientos(stmt);
+        }
+    }
+
+    public List<Conteo> conteos(LocalDateTime desde, LocalDateTime hasta) throws SQLException {
+        List<Conteo> lista = new ArrayList<>();
+        try (Connection conn = dataSource.getConnection();
+                PreparedStatement stmt = conn.prepareStatement(
+                        "SELECT * FROM conteo WHERE fecha >= ? AND fecha < ? ORDER BY fecha DESC, id DESC")) {
+            stmt.setObject(1, desde);
+            stmt.setObject(2, hasta);
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    lista.add(mapearConteo(rs));
+                }
+            }
+        }
+        return lista;
+    }
+
+    /** Un conteo con el detalle de cada producto (los faltantes primero). Null si no existe. */
+    public Conteo conteo(long id) throws SQLException {
+        try (Connection conn = dataSource.getConnection()) {
+            Conteo c;
+            try (PreparedStatement stmt = conn.prepareStatement("SELECT * FROM conteo WHERE id = ?")) {
+                stmt.setLong(1, id);
+                try (ResultSet rs = stmt.executeQuery()) {
+                    if (!rs.next()) {
+                        return null;
+                    }
+                    c = mapearConteo(rs);
+                }
+            }
+            try (PreparedStatement stmt = conn.prepareStatement(
+                    "SELECT * FROM stock_movimiento WHERE conteo_id = ? ORDER BY cantidad * COALESCE(precio_antes, 0), id")) {
+                stmt.setLong(1, id);
+                c.setDetalle(leerMovimientos(stmt));
+            }
+            return c;
+        }
+    }
+
+    private static Conteo mapearConteo(ResultSet rs) throws SQLException {
+        Conteo c = new Conteo();
+        c.setId(rs.getLong("id"));
+        c.setFecha(rs.getObject("fecha", LocalDateTime.class));
+        c.setUsuario(rs.getString("usuario"));
+        c.setNota(rs.getString("nota"));
+        c.setProductos(rs.getInt("productos"));
+        c.setUnidadesFaltantes(rs.getInt("unidades_faltantes"));
+        c.setMontoFaltante(rs.getDouble("monto_faltante"));
+        c.setUnidadesSobrantes(rs.getInt("unidades_sobrantes"));
+        c.setMontoSobrante(rs.getDouble("monto_sobrante"));
+        return c;
+    }
+
+    private static List<StockMovimiento> leerMovimientos(PreparedStatement stmt) throws SQLException {
+        List<StockMovimiento> lista = new ArrayList<>();
+        try (ResultSet rs = stmt.executeQuery()) {
+            while (rs.next()) {
+                StockMovimiento m = new StockMovimiento();
+                m.setId(rs.getLong("id"));
+                m.setFecha(rs.getObject("fecha", LocalDateTime.class));
+                m.setProductoId(getLong(rs, "producto_id"));
+                m.setCodigo(rs.getString("codigo"));
+                m.setArticulo(rs.getString("articulo"));
+                m.setTipo(rs.getString("tipo"));
+                m.setCantidad(rs.getInt("cantidad"));
+                m.setStockAntes(getInt(rs, "stock_antes"));
+                m.setStockDespues(getInt(rs, "stock_despues"));
+                m.setPrecioAntes(getDouble(rs, "precio_antes"));
+                m.setPrecioDespues(getDouble(rs, "precio_despues"));
+                m.setUsuario(rs.getString("usuario"));
+                m.setVentaId(getLong(rs, "venta_id"));
+                m.setConteoId(getLong(rs, "conteo_id"));
+                m.setNota(rs.getString("nota"));
+                lista.add(m);
+            }
+        }
+        return lista;
+    }
+
+    // ----- Utilidades -----
+
+    private static double redondear(double valor) {
+        return Math.round(valor * 100.0) / 100.0;
+    }
+
+    private static String recortar(String texto, int maximo) {
+        if (texto == null || texto.isBlank()) {
+            return null;
+        }
+        String t = texto.trim();
+        return t.length() <= maximo ? t : t.substring(0, maximo);
+    }
+
+    private static Long getLong(ResultSet rs, String columna) throws SQLException {
+        long v = rs.getLong(columna);
+        return rs.wasNull() ? null : v;
+    }
+
+    private static Integer getInt(ResultSet rs, String columna) throws SQLException {
+        int v = rs.getInt(columna);
+        return rs.wasNull() ? null : v;
+    }
+
+    private static Double getDouble(ResultSet rs, String columna) throws SQLException {
+        double v = rs.getDouble(columna);
+        return rs.wasNull() ? null : v;
+    }
+
+    private static void setLong(PreparedStatement stmt, int i, Long v) throws SQLException {
+        if (v == null) {
+            stmt.setNull(i, Types.BIGINT);
+        } else {
+            stmt.setLong(i, v);
+        }
+    }
+
+    private static void setInt(PreparedStatement stmt, int i, Integer v) throws SQLException {
+        if (v == null) {
+            stmt.setNull(i, Types.INTEGER);
+        } else {
+            stmt.setInt(i, v);
+        }
+    }
+
+    private static void setDouble(PreparedStatement stmt, int i, Double v) throws SQLException {
+        if (v == null) {
+            stmt.setNull(i, Types.DOUBLE);
+        } else {
+            stmt.setDouble(i, v);
+        }
+    }
+}

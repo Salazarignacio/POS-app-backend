@@ -52,7 +52,8 @@ import org.springframework.test.web.servlet.MockMvc;
  */
 @WebMvcTest(
         controllers = {ProductoController.class, VentaController.class, AuthController.class, IaController.class,
-            UsuarioController.class, TurnoController.class},
+            UsuarioController.class, TurnoController.class,
+            com.salazarignacio.pos.controller.StockController.class},
         properties = {
             "app.auth.username=admin",
             "app.auth.password=clave-de-prueba",
@@ -82,6 +83,9 @@ class SeguridadTest {
 
     @MockBean
     private TurnoService turnoService;
+
+    @MockBean
+    private com.salazarignacio.pos.service.StockService stockService;
 
     private static final String HASH_CAJA = new BCryptPasswordEncoder().encode("clave-caja");
 
@@ -277,7 +281,28 @@ class SeguridadTest {
     void conSesionSePuedeBorrar() throws Exception {
         mvc.perform(delete("/api/productos/1").header("Authorization", "Bearer " + token()))
                 .andExpect(status().isNoContent());
-        verify(productoService).delete(1);
+        // El borrado queda registrado a nombre de quien lo hizo
+        verify(productoService).delete(1, "admin");
+    }
+
+    @Test
+    void elControlDeStockEsSoloParaAdministradores() throws Exception {
+        // Quien carga entradas o conteos podría tapar un faltante: un cajero no puede, y nada es público
+        mvc.perform(get("/api/stock/movimientos")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/stock/conteos")).andExpect(status().isUnauthorized());
+        cajeroEnLaBase(true);
+        String t = token("juan", "clave-caja");
+        mvc.perform(get("/api/stock/movimientos").header("Authorization", "Bearer " + t)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/stock/conteos").header("Authorization", "Bearer " + t)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"items\":[]}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/stock/entradas").header("Authorization", "Bearer " + t)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"items\":[]}"))
+                .andExpect(status().isForbidden());
+
+        when(stockService.hoy()).thenReturn(java.time.LocalDate.of(2026, 12, 3));
+        mvc.perform(get("/api/stock/movimientos").header("Authorization", "Bearer " + token()))
+                .andExpect(status().isOk());
     }
 
     @Test

@@ -98,6 +98,15 @@ Se definen en `src/main/resources/application.properties` con la sintaxis `${VAR
 * Cada renglón de venta guarda el **precio de lista**, y la venta o el retiro, **quién autorizó**.
 * **Anulaciones**: lo que estuvo en el carrito y no se cobró queda registrado a nombre del cajero: productos sacados o cantidades bajadas (se mandan con la venta) y carritos cancelados (`POST /api/anulaciones`). El resumen de cada caja muestra cuántas hubo y por cuánto.
 
+### Control de stock
+
+Solo administradores (`/api/stock/**`): quien carga entradas o conteos podría tapar un faltante.
+
+* **Registro de movimientos** (`GET /api/stock/movimientos?desde=&hasta=&productoId=&tipo=`): cada cambio de stock o precio queda con fecha, usuario, stock antes y después y el motivo: `VENTA`, `ENTRADA`, `CONTEO`, `EDICION` (un administrador editó stock o precio), `ALTA` o `BAJA`.
+* **Entradas de mercadería** (`POST /api/stock/entradas` con `{ nota, items: [{ productoId, cantidad }] }`): suman al stock.
+* **Conteos de inventario** (`POST /api/stock/conteos`, mismo formato con lo contado): el stock de cada producto contado pasa a ser lo contado y el conteo guarda los **faltantes y sobrantes** en unidades y en pesos (a precio de venta). `GET /api/stock/conteos` y `GET /api/stock/conteos/{id}` los muestran.
+* **El stock puede quedar negativo**: una venta nunca se rechaza por stock, y el negativo muestra el faltante en vez de taparlo con 0.
+
 ### Seguridad e IA
 
 | Variable | Descripción | Valor por defecto |

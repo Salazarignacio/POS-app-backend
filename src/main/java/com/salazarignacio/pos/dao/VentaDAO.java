@@ -2,6 +2,7 @@ package com.salazarignacio.pos.dao;
 
 import com.salazarignacio.pos.model.Anulacion;
 import com.salazarignacio.pos.model.Movimiento;
+import com.salazarignacio.pos.model.StockMovimiento;
 import com.salazarignacio.pos.model.Venta;
 import com.salazarignacio.pos.model.VentaItem;
 import jakarta.annotation.PostConstruct;
@@ -77,9 +78,6 @@ public class VentaDAO {
     public void crear(Venta venta) throws SQLException {
         String sqlVenta = "INSERT INTO venta (fecha, subtotal, descuento, total, cantidad_articulos, cliente_id, usuario, medio_pago, turno_id, autorizado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         String sqlItem = "INSERT INTO venta_item (venta_id, producto_id, codigo, articulo, precio_unitario, cantidad, subtotal, precio_lista) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
-        // El stock baja hasta 0 como mínimo: la base no admite negativos y una venta
-        // nunca debe rechazarse porque el stock cargado no esté al día.
-        String sqlStock = "UPDATE producto SET stock = GREATEST(stock - ?, 0) WHERE id = ?";
 
         try (Connection conn = dataSource.getConnection()) {
             conn.setAutoCommit(false);
@@ -112,8 +110,7 @@ public class VentaDAO {
                     }
                 }
 
-                try (PreparedStatement stmtItem = conn.prepareStatement(sqlItem, Statement.RETURN_GENERATED_KEYS);
-                        PreparedStatement stmtStock = conn.prepareStatement(sqlStock)) {
+                try (PreparedStatement stmtItem = conn.prepareStatement(sqlItem, Statement.RETURN_GENERATED_KEYS)) {
                     for (VentaItem item : venta.getItems()) {
                         stmtItem.setLong(1, venta.getId());
                         if (item.getProductoId() != null) {
@@ -138,10 +135,18 @@ public class VentaDAO {
                             }
                         }
 
+                        // Se descuenta el stock aunque quede negativo: una venta nunca se rechaza porque el stock
+                        // cargado no esté al día, y el negativo muestra el faltante en vez de taparlo.
+                        // Cada descuento queda registrado (antes y después) para el control de stock.
                         if (item.getProductoId() != null) {
-                            stmtStock.setInt(1, item.getCantidad());
-                            stmtStock.setLong(2, item.getProductoId());
-                            stmtStock.executeUpdate();
+                            StockDAO.Fila fila = StockDAO.bloquear(conn, item.getProductoId());
+                            if (fila != null) {
+                                StockMovimiento m = StockDAO.movimiento(fila, StockMovimiento.VENTA, -item.getCantidad(),
+                                        venta.getFecha(), venta.getUsuario());
+                                m.setVentaId(venta.getId());
+                                StockDAO.fijarStock(conn, fila.id(), m.getStockDespues());
+                                StockDAO.insertar(conn, m);
+                            }
                         }
                     }
                 }

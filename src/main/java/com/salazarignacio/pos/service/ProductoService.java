@@ -1,20 +1,97 @@
 package com.salazarignacio.pos.service;
 
 import com.salazarignacio.pos.dao.ProductoDAO;
+import com.salazarignacio.pos.dao.StockDAO;
 import com.salazarignacio.pos.model.Producto;
+import com.salazarignacio.pos.model.StockMovimiento;
 import java.sql.SQLException;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
+import java.util.Objects;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Autowired;
 
 @Service
 public class ProductoService implements GenericService<Producto> {
 
-    @Autowired
-    private final ProductoDAO prodDAO;
+    private static final ZoneId ZONA = ZoneId.of("America/Argentina/Buenos_Aires");
 
-    public ProductoService(ProductoDAO prodDAO) {
+    private final ProductoDAO prodDAO;
+    private final StockDAO stockDAO;
+
+    public ProductoService(ProductoDAO prodDAO, StockDAO stockDAO) {
         this.prodDAO = prodDAO;
+        this.stockDAO = stockDAO;
+    }
+
+    // ----- Con registro de quién lo hizo (control de stock y precios) -----
+
+    /** Crea el producto y registra el alta con su stock y precio iniciales. */
+    public void save(Producto entity, String usuario) throws Exception {
+        save(entity);
+        StockMovimiento m = movimiento(entity, StockMovimiento.ALTA, usuario);
+        m.setCantidad(entity.getStock());
+        m.setStockAntes(0);
+        m.setStockDespues(entity.getStock());
+        m.setPrecioDespues(entity.getPrecio());
+        registrar(m);
+    }
+
+    /** Actualiza el producto y, si cambió el stock o el precio, registra de cuánto a cuánto. */
+    public void update(int id, Producto entity, String usuario) throws Exception {
+        Producto antes = findById(id);
+        update(id, entity);
+        Producto despues = findById(id);
+        boolean cambioStock = !Objects.equals(antes.getStock(), despues.getStock());
+        boolean cambioPrecio = !Objects.equals(antes.getPrecio(), despues.getPrecio());
+        if (!cambioStock && !cambioPrecio) {
+            return;
+        }
+        StockMovimiento m = movimiento(despues, StockMovimiento.EDICION, usuario);
+        int stockAntes = antes.getStock() == null ? 0 : antes.getStock();
+        int stockDespues = despues.getStock() == null ? 0 : despues.getStock();
+        m.setCantidad(stockDespues - stockAntes);
+        m.setStockAntes(stockAntes);
+        m.setStockDespues(stockDespues);
+        if (cambioPrecio) {
+            m.setPrecioAntes(antes.getPrecio());
+            m.setPrecioDespues(despues.getPrecio());
+        }
+        registrar(m);
+    }
+
+    /** Borra el producto y registra con cuánto stock estaba. */
+    public void delete(int id, String usuario) throws Exception {
+        Producto antes = findById(id);
+        delete(id);
+        StockMovimiento m = movimiento(antes, StockMovimiento.BAJA, usuario);
+        int stock = antes.getStock() == null ? 0 : antes.getStock();
+        m.setCantidad(-stock);
+        m.setStockAntes(stock);
+        m.setStockDespues(0);
+        m.setPrecioAntes(antes.getPrecio());
+        registrar(m);
+    }
+
+    private static StockMovimiento movimiento(Producto p, String tipo, String usuario) {
+        StockMovimiento m = new StockMovimiento();
+        m.setFecha(LocalDateTime.now(ZONA).withNano(0));
+        m.setProductoId(p.getId());
+        m.setCodigo(p.getCodigo());
+        m.setArticulo(p.getArticulo());
+        m.setTipo(tipo);
+        m.setUsuario(usuario);
+        return m;
+    }
+
+    /** El cambio ya se hizo: si el registro falla, se avisa en el log pero no se deshace. */
+    private void registrar(StockMovimiento m) {
+        try {
+            stockDAO.registrar(m);
+        } catch (SQLException e) {
+            System.err.println("No se pudo registrar el movimiento de stock: " + e.getMessage());
+        }
     }
 
     @Override
@@ -80,7 +157,6 @@ public class ProductoService implements GenericService<Producto> {
 
     @Override
     public void update(int id, Producto entity) throws Exception {
-        System.out.println("a verr");
         if (entity == null) {
             throw new IllegalArgumentException("El producto no puede ser null");
         }
