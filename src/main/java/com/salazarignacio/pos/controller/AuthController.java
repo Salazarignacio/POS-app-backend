@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
@@ -55,6 +56,9 @@ public class AuthController {
         try {
             auth = authManager.authenticate(
                     new UsernamePasswordAuthenticationToken(req.usuario().trim(), req.contrasena()));
+        } catch (DisabledException e) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("error", "Este usuario está desactivado. Pedile al administrador que lo active."));
         } catch (AuthenticationException e) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("error", "Usuario o contraseña incorrectos"));
@@ -71,9 +75,16 @@ public class AuthController {
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
         String token = jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
 
+        // Solo para que la app muestre lo que corresponde: los permisos los controla el servidor en cada pedido
+        String rol = auth.getAuthorities().stream()
+                .map(a -> a.getAuthority().replaceFirst("^ROLE_", ""))
+                .findFirst()
+                .orElse("");
+
         return ResponseEntity.ok(Map.of(
                 "token", token,
                 "usuario", auth.getName(),
+                "rol", rol,
                 "vence", vence.toString()));
     }
 }

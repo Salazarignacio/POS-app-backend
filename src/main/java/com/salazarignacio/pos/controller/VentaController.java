@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -23,10 +24,16 @@ public class VentaController {
         this.ventaService = ventaService;
     }
 
-    /** Registra una venta y descuenta el stock. Devuelve la venta guardada con su id y fecha. */
+    /**
+     * Registra una venta y descuenta el stock. Devuelve la venta guardada con su id y fecha.
+     * El usuario sale de la sesión (el token), nunca de lo que manda el navegador.
+     */
     @PostMapping
-    public ResponseEntity<?> registrar(@RequestBody Venta venta) {
+    public ResponseEntity<?> registrar(@RequestBody Venta venta, Authentication auth) {
         try {
+            if (venta != null) {
+                venta.setUsuario(auth != null ? auth.getName() : null);
+            }
             return ResponseEntity.status(HttpStatus.CREATED).body(ventaService.registrar(venta));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(e.getMessage());

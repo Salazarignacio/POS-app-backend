@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
@@ -22,7 +23,11 @@ import com.salazarignacio.pos.config.SecurityConfig;
 import com.salazarignacio.pos.controller.AuthController;
 import com.salazarignacio.pos.controller.IaController;
 import com.salazarignacio.pos.controller.ProductoController;
+import com.salazarignacio.pos.controller.UsuarioController;
 import com.salazarignacio.pos.controller.VentaController;
+import com.salazarignacio.pos.dao.UsuarioDAO;
+import com.salazarignacio.pos.model.Usuario;
+import com.salazarignacio.pos.service.UsuarioService;
 import com.salazarignacio.pos.model.Venta;
 import com.salazarignacio.pos.service.IaService;
 import com.salazarignacio.pos.service.ProductoService;
@@ -36,6 +41,7 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -43,14 +49,15 @@ import org.springframework.test.web.servlet.MockMvc;
  * Corre la capa web real (Spring Security + controllers) con los services simulados.
  */
 @WebMvcTest(
-        controllers = {ProductoController.class, VentaController.class, AuthController.class, IaController.class},
+        controllers = {ProductoController.class, VentaController.class, AuthController.class, IaController.class,
+            UsuarioController.class},
         properties = {
             "app.auth.username=admin",
             "app.auth.password=clave-de-prueba",
             "app.auth.jwt-secret=clave-jwt-de-prueba-con-mas-de-32-caracteres",
             "app.cors.origins=https://*.vercel.app"
         })
-@Import(SecurityConfig.class)
+@Import({SecurityConfig.class, UsuarioService.class})
 class SeguridadTest {
 
     @Autowired
@@ -68,16 +75,107 @@ class SeguridadTest {
     @MockBean
     private IaService iaService;
 
+    @MockBean
+    private UsuarioDAO usuarioDAO;
+
+    private static final String HASH_CAJA = new BCryptPasswordEncoder().encode("clave-caja");
+
     private static final String PRODUCTO = "{\"codigo\":\"123\",\"articulo\":\"Yerba\",\"precio\":1500}";
 
     private String token() throws Exception {
-        String respuesta = mvc.perform(post("/api/auth/login")
+        return token("admin", "clave-de-prueba");
+    }
+
+    // El login permite 5 intentos por minuto por IP: cada login de los tests usa una IP distinta
+    private static final java.util.concurrent.atomic.AtomicInteger IP = new java.util.concurrent.atomic.AtomicInteger(1);
+
+    private static org.springframework.test.web.servlet.request.RequestPostProcessor ipNueva() {
+        String ip = "10.0." + (IP.get() / 250) + "." + (IP.getAndIncrement() % 250 + 1);
+        return req -> {
+            req.setRemoteAddr(ip);
+            return req;
+        };
+    }
+
+    private String token(String usuario, String contrasena) throws Exception {
+        String respuesta = mvc.perform(post("/api/auth/login").with(ipNueva())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"usuario\":\"admin\",\"contrasena\":\"clave-de-prueba\"}"))
+                        .content("{\"usuario\":\"" + usuario + "\",\"contrasena\":\"" + contrasena + "\"}"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         JsonNode cuerpo = json.readTree(respuesta);
         return cuerpo.get("token").asText();
+    }
+
+    /** Simula en la base un cajero "juan" (activo o no). */
+    private void cajeroEnLaBase(boolean activo) throws Exception {
+        Usuario juan = new Usuario();
+        juan.setId(5L);
+        juan.setNombre("juan");
+        juan.setRol(Usuario.CAJERO);
+        juan.setActivo(activo);
+        when(usuarioDAO.leerPorNombre(eq("juan"))).thenReturn(new UsuarioDAO.ConHash(juan, HASH_CAJA));
+    }
+
+    private static final String VENTA = "{\"items\":[{\"articulo\":\"Pan\",\"precioUnitario\":1000,\"cantidad\":1}]}";
+
+    @Test
+    void elCajeroVendePeroNoEditaProductosNiVeUsuarios() throws Exception {
+        cajeroEnLaBase(true);
+        when(ventaService.registrar(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        mvc.perform(post("/api/auth/login").with(ipNueva())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"usuario\":\"juan\",\"contrasena\":\"clave-caja\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rol").value("CAJERO"));
+        String t = token("juan", "clave-caja");
+
+        mvc.perform(post("/api/ventas").header("Authorization", "Bearer " + t)
+                        .contentType(MediaType.APPLICATION_JSON).content(VENTA))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.usuario").value("juan"));
+        mvc.perform(delete("/api/productos/1").header("Authorization", "Bearer " + t))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/productos").header("Authorization", "Bearer " + t)
+                        .contentType(MediaType.APPLICATION_JSON).content(PRODUCTO))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/usuarios").header("Authorization", "Bearer " + t))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void alDesactivarAlCajeroSuTokenDejaDeServir() throws Exception {
+        cajeroEnLaBase(true);
+        String t = token("juan", "clave-caja");
+        cajeroEnLaBase(false);
+
+        mvc.perform(post("/api/ventas").header("Authorization", "Bearer " + t)
+                        .contentType(MediaType.APPLICATION_JSON).content(VENTA))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/auth/login").with(ipNueva())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"usuario\":\"juan\",\"contrasena\":\"clave-caja\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error", containsString("desactivado")));
+    }
+
+    @Test
+    void losUsuariosSoloLosVeUnAdministrador() throws Exception {
+        when(usuarioDAO.leerTodos()).thenReturn(List.of());
+        mvc.perform(get("/api/usuarios")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/usuarios").header("Authorization", "Bearer " + token()))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void laContrasenaNuncaSaleEnLaRespuesta() throws Exception {
+        mvc.perform(post("/api/usuarios").header("Authorization", "Bearer " + token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nombre\":\"maria\",\"contrasena\":\"secreta1\",\"rol\":\"CAJERO\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.nombre").value("maria"))
+                .andExpect(jsonPath("$.contrasena").doesNotExist());
     }
 
     @Test
@@ -114,9 +212,11 @@ class SeguridadTest {
         mvc.perform(post("/api/ventas")
                         .header("Authorization", "Bearer " + token())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"items\":[{\"articulo\":\"Pan\",\"precioUnitario\":1000,\"cantidad\":1}]}"))
+                        // El usuario que manda el navegador se ignora: vale el de la sesión
+                        .content("{\"usuario\":\"otro\",\"items\":[{\"articulo\":\"Pan\",\"precioUnitario\":1000,\"cantidad\":1}]}"))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.id").value(10));
+                .andExpect(jsonPath("$.id").value(10))
+                .andExpect(jsonPath("$.usuario").value("admin"));
     }
 
     @Test

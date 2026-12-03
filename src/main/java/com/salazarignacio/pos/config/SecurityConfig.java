@@ -20,7 +20,9 @@ import org.springframework.security.authentication.dao.DaoAuthenticationProvider
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
@@ -28,24 +30,35 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
-import org.springframework.security.provisioning.InMemoryUserDetailsManager;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import com.salazarignacio.pos.dao.UsuarioDAO;
+import com.salazarignacio.pos.model.Usuario;
+import com.salazarignacio.pos.service.UsuarioService;
 
 /**
  * La API funciona como demo pública de solo lectura:
  * cualquiera puede consultar (GET) y usar la IA con un límite de uso,
  * pero crear, editar, borrar o vender requiere iniciar sesión (token JWT).
+ *
+ * Roles:
+ * - CAJERO: vende, fía y registra pagos de fiado.
+ * - ADMIN: todo lo demás (productos, proveedores, clientes, usuarios).
+ * El rol se lee de la base en cada pedido, así desactivar a un cajero vale al instante.
  */
 @Configuration
 public class SecurityConfig {
 
     private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
 
+    private static final String ADMIN = Usuario.ADMIN;
+    private static final String CAJERO = Usuario.CAJERO;
+
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain filterChain(HttpSecurity http, UsuarioService usuarioService) throws Exception {
         http
                 .cors(cors -> {})
                 // Sin cookies ni sesión: el token viaja en el header Authorization, así que CSRF no aplica
@@ -57,9 +70,22 @@ public class SecurityConfig {
                         .requestMatchers("/error").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/ia/**").permitAll() // con límite de uso, ver IaService
+                        // Los usuarios solo los ve y los maneja un administrador (va antes del GET público)
+                        .requestMatchers("/api/usuarios/**").hasRole(ADMIN)
                         .requestMatchers(HttpMethod.GET, "/api/**").permitAll()
-                        .anyRequest().authenticated())
-                .oauth2ResourceServer(o -> o.jwt(jwt -> {}));
+                        // Lo que hace un cajero en la caja: vender, fiar (creando el cliente si no existe) y cobrar fiado
+                        .requestMatchers(HttpMethod.POST, "/api/ventas").hasAnyRole(ADMIN, CAJERO)
+                        .requestMatchers(HttpMethod.POST, "/api/clientes").hasAnyRole(ADMIN, CAJERO)
+                        .requestMatchers(HttpMethod.POST, "/api/clientes/*/pagos").hasAnyRole(ADMIN, CAJERO)
+                        .anyRequest().hasRole(ADMIN))
+                .oauth2ResourceServer(o -> o.jwt(jwt -> jwt.jwtAuthenticationConverter(token -> {
+                    // Sin rol (usuario desactivado o borrado) el token sigue siendo válido pero no habilita nada
+                    String rol = usuarioService.rolActual(token.getSubject());
+                    List<SimpleGrantedAuthority> permisos = rol == null
+                            ? List.of()
+                            : List.of(new SimpleGrantedAuthority("ROLE_" + rol));
+                    return new JwtAuthenticationToken(token, permisos, token.getSubject());
+                })));
         return http.build();
     }
 
@@ -94,21 +120,37 @@ public class SecurityConfig {
         return new BCryptPasswordEncoder();
     }
 
+    /**
+     * Login: el administrador principal (ADMIN_USER / ADMIN_PASSWORD) o un usuario activo de la base.
+     */
     @Bean
     public UserDetailsService usuarios(
             @Value("${app.auth.username}") String usuario,
             @Value("${app.auth.password:}") String contrasena,
-            PasswordEncoder encoder) {
+            PasswordEncoder encoder,
+            UsuarioService usuarioService) {
         if (contrasena == null || contrasena.isBlank()) {
             byte[] azar = new byte[12];
             new SecureRandom().nextBytes(azar);
             contrasena = Base64.getUrlEncoder().withoutPadding().encodeToString(azar);
             log.warn("ADMIN_PASSWORD no está definida. Contraseña temporal para '{}': {}", usuario, contrasena);
         }
-        return new InMemoryUserDetailsManager(User.withUsername(usuario)
-                .password(encoder.encode(contrasena))
-                .roles("ADMIN")
-                .build());
+        String hashPrincipal = encoder.encode(contrasena);
+        return nombre -> {
+            // Siempre un objeto nuevo: Spring borra la contraseña del usuario después de cada login
+            if (usuarioService.esAdminPrincipal(nombre)) {
+                return User.withUsername(usuario).password(hashPrincipal).roles(ADMIN).build();
+            }
+            UsuarioDAO.ConHash u = usuarioService.buscarParaLogin(nombre);
+            if (u == null) {
+                throw new UsernameNotFoundException("No existe el usuario");
+            }
+            return User.withUsername(u.usuario().getNombre())
+                    .password(u.hash())
+                    .roles(u.usuario().getRol())
+                    .disabled(!Boolean.TRUE.equals(u.usuario().getActivo()))
+                    .build();
+        };
     }
 
     @Bean

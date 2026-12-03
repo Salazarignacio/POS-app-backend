@@ -57,6 +57,15 @@ public class VentaDAO {
         try (Connection conn = dataSource.getConnection(); Statement stmt = conn.createStatement()) {
             stmt.execute(venta);
             stmt.execute(item);
+            // Bases creadas antes de registrar el usuario: se agrega la columna.
+            // MySQL no tiene "ADD COLUMN IF NOT EXISTS": se consulta antes.
+            try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM information_schema.COLUMNS"
+                    + " WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'venta' AND COLUMN_NAME = 'usuario'")) {
+                rs.next();
+                if (rs.getInt(1) == 0) {
+                    stmt.execute("ALTER TABLE venta ADD COLUMN usuario VARCHAR(100) NULL");
+                }
+            }
         }
     }
 
@@ -65,7 +74,7 @@ public class VentaDAO {
      * todo en una sola transacción: si algo falla no queda nada a medias.
      */
     public void crear(Venta venta) throws SQLException {
-        String sqlVenta = "INSERT INTO venta (fecha, subtotal, descuento, total, cantidad_articulos, cliente_id) VALUES (?, ?, ?, ?, ?, ?)";
+        String sqlVenta = "INSERT INTO venta (fecha, subtotal, descuento, total, cantidad_articulos, cliente_id, usuario) VALUES (?, ?, ?, ?, ?, ?, ?)";
         String sqlItem = "INSERT INTO venta_item (venta_id, producto_id, codigo, articulo, precio_unitario, cantidad, subtotal) VALUES (?, ?, ?, ?, ?, ?, ?)";
         // El stock baja hasta 0 como mínimo: la base no admite negativos y una venta
         // nunca debe rechazarse porque el stock cargado no esté al día.
@@ -85,6 +94,7 @@ public class VentaDAO {
                     } else {
                         stmt.setNull(6, Types.BIGINT);
                     }
+                    stmt.setString(7, venta.getUsuario());
                     stmt.executeUpdate();
                     try (ResultSet rs = stmt.getGeneratedKeys()) {
                         if (!rs.next()) {
@@ -166,6 +176,7 @@ public class VentaDAO {
                         long clienteId = rs.getLong("cliente_id");
                         v.setClienteId(rs.wasNull() ? null : clienteId);
                         v.setClienteNombre(rs.getString("cliente_nombre"));
+                        v.setUsuario(rs.getString("usuario"));
                         porId.put(v.getId(), v);
                     }
                 }

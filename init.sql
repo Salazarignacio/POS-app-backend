@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS venta (
     total DOUBLE NOT NULL,
     cantidad_articulos INT NOT NULL,
     cliente_id BIGINT NULL,
+    usuario VARCHAR(100) NULL,
     INDEX idx_venta_fecha (fecha),
     INDEX idx_venta_cliente (cliente_id)
 );
@@ -59,4 +60,14 @@ CREATE TABLE IF NOT EXISTS cuenta_movimiento (
     INDEX idx_mov_cliente (cliente_id, fecha),
     FOREIGN KEY (cliente_id) REFERENCES cliente(id) ON DELETE CASCADE,
     FOREIGN KEY (venta_id) REFERENCES venta(id) ON DELETE SET NULL
+);
+
+-- Usuarios por cajero (el administrador principal se define con ADMIN_USER / ADMIN_PASSWORD)
+CREATE TABLE IF NOT EXISTS usuario (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    nombre VARCHAR(50) NOT NULL UNIQUE,
+    hash VARCHAR(100) NOT NULL,
+    rol VARCHAR(10) NOT NULL,
+    activo BOOLEAN NOT NULL DEFAULT TRUE,
+    creado DATETIME NOT NULL
 );

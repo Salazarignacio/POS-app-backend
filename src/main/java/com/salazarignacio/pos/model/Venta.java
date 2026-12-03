@@ -15,6 +15,8 @@ public class Venta {
     // Solo en ventas fiadas: a qué cliente se anotó
     private Long clienteId;
     private String clienteNombre;
+    // Usuario que tenía la sesión iniciada al registrar la venta (lo pone el servidor)
+    private String usuario;
     private List<VentaItem> items = new ArrayList<>();
 
     public Venta() {
@@ -82,6 +84,14 @@ public class Venta {
 
     public void setClienteNombre(String clienteNombre) {
         this.clienteNombre = clienteNombre;
+    }
+
+    public String getUsuario() {
+        return usuario;
+    }
+
+    public void setUsuario(String usuario) {
+        this.usuario = usuario;
     }
 
     public List<VentaItem> getItems() {

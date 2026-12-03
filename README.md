@@ -40,10 +40,11 @@ El frontend que la consume es [POS-app-frontend](https://github.com/Salazarignac
 |-------|----------------|--------------|
 | `proveedor` | Proveedores | `init.sql` |
 | `producto` | Productos (código, artículo, categoría, precio, stock, proveedor) | `init.sql` |
-| `venta` | Cada venta: fecha, subtotal, descuento, total, artículos y cliente si fue fiada | Automática al arrancar |
+| `venta` | Cada venta: fecha, subtotal, descuento, total, artículos, cliente si fue fiada y usuario que la registró (tomado de la sesión) | Automática al arrancar |
 | `venta_item` | Renglones de cada venta, con nombre, código y precio **del momento de la venta** | Automática al arrancar |
 | `cliente` | Clientes con cuenta corriente (fiado) | Automática al arrancar |
 | `cuenta_movimiento` | Compras fiadas y pagos de cada cliente | Automática al arrancar |
+| `usuario` | Usuarios de la base (cajeros y administradores), con la contraseña cifrada | Automática al arrancar |
 
 Las tablas de ventas y fiado se crean solas si no existen (`CREATE TABLE IF NOT EXISTS` al iniciar la aplicación), así que una base existente se actualiza sin correr SQL a mano. `init.sql` contiene el esquema completo para una base nueva.
 
@@ -70,6 +71,14 @@ La conexión se lee de **variables de entorno**, con valores por defecto para de
 Se definen en `src/main/resources/application.properties` con la sintaxis `${VARIABLE:valor_por_defecto}`. También se puede usar un archivo `.env` en la raíz (lo lee `spring-dotenv`), que está en `.gitignore`.
 
 > ⚠️ Nunca subas credenciales reales al repositorio. Usá variables de entorno o un `.env` local.
+
+### Usuarios y roles
+
+* **Administrador principal**: el de `ADMIN_USER` / `ADMIN_PASSWORD`. Siempre existe y no se puede desactivar desde la app.
+* **Usuarios de la base**: los crea un administrador desde la app (botón de sesión → Usuarios). Pueden ser `CAJERO` o `ADMIN`.
+* Un **cajero** puede vender, fiar y registrar pagos de fiado. Todo lo demás (productos, proveedores, editar o borrar clientes, usuarios) es solo para administradores.
+* El rol se lee de la base en cada pedido: si se desactiva a un usuario o se le cambia el rol, vale al instante aunque tenga la sesión abierta.
+* Los usuarios no se borran, se desactivan: las ventas guardan el nombre de quien las hizo.
 
 ### Seguridad e IA
 
