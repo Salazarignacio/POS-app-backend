@@ -17,6 +17,10 @@ public class Venta {
     private String clienteNombre;
     // Usuario que tenía la sesión iniciada al registrar la venta (lo pone el servidor)
     private String usuario;
+    // EFECTIVO, DEBITO, CREDITO, TRANSFERENCIA, QR o FIADO (ver MedioPago)
+    private String medioPago;
+    // Turno de caja en el que se cobró (lo pone el servidor)
+    private Long turnoId;
     private List<VentaItem> items = new ArrayList<>();
 
     public Venta() {
@@ -92,6 +96,22 @@ public class Venta {
 
     public void setUsuario(String usuario) {
         this.usuario = usuario;
+    }
+
+    public String getMedioPago() {
+        return medioPago;
+    }
+
+    public void setMedioPago(String medioPago) {
+        this.medioPago = medioPago;
+    }
+
+    public Long getTurnoId() {
+        return turnoId;
+    }
+
+    public void setTurnoId(Long turnoId) {
+        this.turnoId = turnoId;
     }
 
     public List<VentaItem> getItems() {

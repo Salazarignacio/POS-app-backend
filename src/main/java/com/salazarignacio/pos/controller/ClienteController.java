@@ -6,6 +6,7 @@ import com.salazarignacio.pos.service.ClienteService;
 import java.util.function.Supplier;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -72,9 +73,12 @@ public class ClienteController {
         return responder(HttpStatus.OK, () -> clienteService.movimientos(id));
     }
 
-    /** Registra un pago: { "monto": 5000, "nota": "a cuenta" }. Devuelve el cliente con el saldo nuevo. */
+    /**
+     * Registra un pago: { "monto": 5000, "medioPago": "EFECTIVO", "nota": "a cuenta" }.
+     * Devuelve el cliente con el saldo nuevo.
+     */
     @PostMapping("/{id}/pagos")
-    public ResponseEntity<?> pagar(@PathVariable long id, @RequestBody Movimiento pago) {
-        return responder(HttpStatus.CREATED, () -> clienteService.registrarPago(id, pago));
+    public ResponseEntity<?> pagar(@PathVariable long id, @RequestBody Movimiento pago, Authentication auth) {
+        return responder(HttpStatus.CREATED, () -> clienteService.registrarPago(id, pago, auth == null ? null : auth.getName()));
     }
 }

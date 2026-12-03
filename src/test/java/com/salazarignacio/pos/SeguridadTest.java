@@ -23,7 +23,9 @@ import com.salazarignacio.pos.config.SecurityConfig;
 import com.salazarignacio.pos.controller.AuthController;
 import com.salazarignacio.pos.controller.IaController;
 import com.salazarignacio.pos.controller.ProductoController;
+import com.salazarignacio.pos.controller.TurnoController;
 import com.salazarignacio.pos.controller.UsuarioController;
+import com.salazarignacio.pos.service.TurnoService;
 import com.salazarignacio.pos.controller.VentaController;
 import com.salazarignacio.pos.dao.UsuarioDAO;
 import com.salazarignacio.pos.model.Usuario;
@@ -50,7 +52,7 @@ import org.springframework.test.web.servlet.MockMvc;
  */
 @WebMvcTest(
         controllers = {ProductoController.class, VentaController.class, AuthController.class, IaController.class,
-            UsuarioController.class},
+            UsuarioController.class, TurnoController.class},
         properties = {
             "app.auth.username=admin",
             "app.auth.password=clave-de-prueba",
@@ -77,6 +79,9 @@ class SeguridadTest {
 
     @MockBean
     private UsuarioDAO usuarioDAO;
+
+    @MockBean
+    private TurnoService turnoService;
 
     private static final String HASH_CAJA = new BCryptPasswordEncoder().encode("clave-caja");
 
@@ -281,5 +286,40 @@ class SeguridadTest {
                         .header("Access-Control-Request-Method", "DELETE"))
                 .andExpect(status().isForbidden())
                 .andExpect(content().string(containsString("Invalid CORS request")));
+    }
+
+    @Test
+    void elCajeroManejaSuCajaPeroNoVeLasDeLosDemas() throws Exception {
+        cajeroEnLaBase(true);
+        String t = token("juan", "clave-caja");
+
+        // Sin caja abierta: 204
+        mvc.perform(get("/api/turnos/actual").header("Authorization", "Bearer " + t))
+                .andExpect(status().isNoContent());
+        mvc.perform(post("/api/turnos").header("Authorization", "Bearer " + t)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"monto\":5000}"))
+                .andExpect(status().isNoContent()); // el service simulado devuelve null
+        verify(turnoService).abrir("juan", 5000.0);
+
+        mvc.perform(get("/api/turnos").header("Authorization", "Bearer " + t))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/turnos/3/cierre").header("Authorization", "Bearer " + t)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"monto\":0}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void laCajaNoEsPublica() throws Exception {
+        mvc.perform(get("/api/turnos")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/turnos/actual")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void venderSinCajaAbiertaDevuelve409ConCodigo() throws Exception {
+        when(ventaService.registrar(any())).thenThrow(new com.salazarignacio.pos.service.CajaCerradaException());
+        mvc.perform(post("/api/ventas").header("Authorization", "Bearer " + token())
+                        .contentType(MediaType.APPLICATION_JSON).content(VENTA))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.codigo").value("CAJA_CERRADA"));
     }
 }

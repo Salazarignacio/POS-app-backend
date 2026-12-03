@@ -1,0 +1,198 @@
+package com.salazarignacio.pos.service;
+
+import com.salazarignacio.pos.dao.TurnoDAO;
+import com.salazarignacio.pos.model.CajaMovimiento;
+import com.salazarignacio.pos.model.MedioPago;
+import com.salazarignacio.pos.model.Turno;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.List;
+import org.springframework.stereotype.Service;
+
+/**
+ * Turnos de caja. Cada usuario abre su turno con el efectivo inicial, vende, puede registrar retiros
+ * e ingresos de plata, y al cerrar cuenta el efectivo. El sistema calcula cuánto efectivo debería haber:
+ *
+ *   inicial + ventas en efectivo + cobros de fiado en efectivo + ingresos - retiros
+ *
+ * Lo que se cobra con débito, crédito, transferencia o QR no está en el cajón: se muestra aparte.
+ */
+@Service
+public class TurnoService {
+
+    private static final ZoneId ZONA = ZoneId.of("America/Argentina/Buenos_Aires");
+
+    private final TurnoDAO dao;
+
+    public TurnoService(TurnoDAO dao) {
+        this.dao = dao;
+    }
+
+    /** Turno abierto del usuario con su resumen, o null si no tiene la caja abierta. */
+    public Turno actual(String usuario) {
+        try {
+            Turno abierto = dao.abiertoDe(usuario);
+            return abierto == null ? null : completar(dao.leer(abierto.getId()));
+        } catch (SQLException e) {
+            throw new RuntimeException("Error al leer la caja: " + e.getMessage(), e);
+        }
+    }
+
+    public Turno abrir(String usuario, Double montoInicial) {
+        if (montoInicial == null || montoInicial < 0) {
+            throw new IllegalArgumentException("Indicá con cuánto efectivo empieza la caja (puede ser 0)");
+        }
+        try {
+            if (dao.abiertoDe(usuario) != null) {
+                throw new IllegalArgumentException("Ya tenés la caja abierta");
+            }
+            Turno t = new Turno();
+            t.setUsuario(usuario);
+            t.setApertura(ahora());
+            t.setMontoInicial(redondear(montoInicial));
+            dao.abrir(t);
+            return completar(t);
+        } catch (SQLException e) {
+            throw new RuntimeException("Error al abrir la caja: " + e.getMessage(), e);
+        }
+    }
+
+    /** Retiro o ingreso de efectivo en el turno abierto del usuario. */
+    public Turno registrarMovimiento(String usuario, CajaMovimiento datos) {
+        if (datos == null || datos.getMonto() == null || datos.getMonto() <= 0) {
+            throw new IllegalArgumentException("El monto tiene que ser mayor a cero");
+        }
+        String tipo = datos.getTipo() == null ? "" : datos.getTipo().trim().toUpperCase();
+        if (!tipo.equals(CajaMovimiento.RETIRO) && !tipo.equals(CajaMovimiento.INGRESO)) {
+            throw new IllegalArgumentException("El movimiento tiene que ser RETIRO o INGRESO");
+        }
+        try {
+            Turno t = dao.abiertoDe(usuario);
+            if (t == null) {
+                throw new CajaCerradaException();
+            }
+            CajaMovimiento m = new CajaMovimiento();
+            m.setTurnoId(t.getId());
+            m.setFecha(ahora());
+            m.setTipo(tipo);
+            m.setMonto(redondear(datos.getMonto()));
+            m.setNota(recortar(datos.getNota()));
+            m.setUsuario(usuario);
+            dao.agregarMovimiento(m);
+            return completar(dao.leer(t.getId()));
+        } catch (SQLException e) {
+            throw new RuntimeException("Error al registrar el movimiento: " + e.getMessage(), e);
+        }
+    }
+
+    /** Cierra el turno abierto del usuario con el efectivo contado. */
+    public Turno cerrarActual(String usuario, Double contado, String nota) {
+        try {
+            Turno t = dao.abiertoDe(usuario);
+            if (t == null) {
+                throw new IllegalArgumentException("No tenés la caja abierta");
+            }
+            return cerrar(t.getId(), contado, nota, usuario);
+        } catch (SQLException e) {
+            throw new RuntimeException("Error al cerrar la caja: " + e.getMessage(), e);
+        }
+    }
+
+    /** Cierra cualquier turno abierto (un administrador, si un cajero se fue sin cerrar). Null si no existe. */
+    public Turno cerrar(long id, Double contado, String nota, String cerradoPor) {
+        if (contado == null || contado < 0) {
+            throw new IllegalArgumentException("Indicá cuánto efectivo hay en la caja");
+        }
+        try {
+            Turno t = dao.leer(id);
+            if (t == null) {
+                return null;
+            }
+            if (!dao.cerrar(id, ahora(), redondear(contado), recortar(nota), cerradoPor)) {
+                throw new IllegalArgumentException("Esa caja ya estaba cerrada");
+            }
+            return completar(dao.leer(id));
+        } catch (SQLException e) {
+            throw new RuntimeException("Error al cerrar la caja: " + e.getMessage(), e);
+        }
+    }
+
+    public Turno buscar(long id) {
+        try {
+            Turno t = dao.leer(id);
+            return t == null ? null : completar(t);
+        } catch (SQLException e) {
+            throw new RuntimeException("Error al leer la caja: " + e.getMessage(), e);
+        }
+    }
+
+    /** Turnos abiertos entre dos días (ambos incluidos) y los que siguen abiertos. */
+    public List<Turno> listar(LocalDate desde, LocalDate hasta) {
+        if (desde.isAfter(hasta)) {
+            throw new IllegalArgumentException("La fecha 'desde' es posterior a 'hasta'");
+        }
+        try {
+            List<Turno> lista = dao.leerEntre(desde.atStartOfDay(), hasta.plusDays(1).atStartOfDay());
+            lista.forEach(TurnoService::completar);
+            return lista;
+        } catch (SQLException e) {
+            throw new RuntimeException("Error al leer las cajas: " + e.getMessage(), e);
+        }
+    }
+
+    public LocalDate hoy() {
+        return LocalDate.now(ZONA);
+    }
+
+    /** Calcula totales, efectivo esperado y diferencia a partir de lo que cargó el DAO. */
+    static Turno completar(Turno t) {
+        double totalVentas = 0;
+        int cantidad = 0;
+        for (var e : t.getVentasPorMedio().entrySet()) {
+            // Las ventas fiadas no son plata cobrada: se muestran pero no suman al total cobrado
+            if (!MedioPago.FIADO.equals(e.getKey())) {
+                totalVentas += e.getValue();
+            }
+            cantidad += t.getCantidadPorMedio().getOrDefault(e.getKey(), 0);
+        }
+        double ingresos = 0;
+        double retiros = 0;
+        for (CajaMovimiento m : t.getMovimientos()) {
+            if (CajaMovimiento.INGRESO.equals(m.getTipo())) {
+                ingresos += m.getMonto();
+            } else {
+                retiros += m.getMonto();
+            }
+        }
+        double esperado = (t.getMontoInicial() == null ? 0 : t.getMontoInicial())
+                + t.getVentasPorMedio().getOrDefault(MedioPago.EFECTIVO, 0.0)
+                + t.getCobrosFiadoPorMedio().getOrDefault(MedioPago.EFECTIVO, 0.0)
+                + ingresos - retiros;
+
+        t.setTotalVentas(redondear(totalVentas));
+        t.setCantidadVentas(cantidad);
+        t.setIngresos(redondear(ingresos));
+        t.setRetiros(redondear(retiros));
+        t.setEfectivoEsperado(redondear(esperado));
+        t.setDiferencia(t.getMontoContado() == null ? null : redondear(t.getMontoContado() - esperado));
+        return t;
+    }
+
+    private LocalDateTime ahora() {
+        return LocalDateTime.now(ZONA).withNano(0);
+    }
+
+    private static String recortar(String texto) {
+        if (texto == null || texto.isBlank()) {
+            return null;
+        }
+        String t = texto.trim();
+        return t.length() > 200 ? t.substring(0, 200) : t;
+    }
+
+    private static double redondear(double valor) {
+        return Math.round(valor * 100.0) / 100.0;
+    }
+}

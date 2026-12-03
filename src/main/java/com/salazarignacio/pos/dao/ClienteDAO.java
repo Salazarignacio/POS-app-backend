@@ -156,7 +156,7 @@ public class ClienteDAO {
 
     /** Inserta un movimiento usando una conexión existente (para hacerlo dentro de otra transacción). */
     public static void insertarMovimiento(Connection conn, Movimiento m) throws SQLException {
-        String sql = "INSERT INTO cuenta_movimiento (cliente_id, fecha, tipo, monto, venta_id, nota) VALUES (?, ?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO cuenta_movimiento (cliente_id, fecha, tipo, monto, venta_id, nota, medio_pago, turno_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
         try (PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             stmt.setLong(1, m.getClienteId());
             stmt.setObject(2, m.getFecha());
@@ -168,6 +168,12 @@ public class ClienteDAO {
                 stmt.setNull(5, Types.BIGINT);
             }
             stmt.setString(6, m.getNota());
+            stmt.setString(7, m.getMedioPago());
+            if (m.getTurnoId() != null) {
+                stmt.setLong(8, m.getTurnoId());
+            } else {
+                stmt.setNull(8, Types.BIGINT);
+            }
             stmt.executeUpdate();
             try (ResultSet rs = stmt.getGeneratedKeys()) {
                 if (rs.next()) {
@@ -198,6 +204,7 @@ public class ClienteDAO {
                         long ventaId = rs.getLong("venta_id");
                         m.setVentaId(rs.wasNull() ? null : ventaId);
                         m.setNota(rs.getString("nota"));
+                        m.setMedioPago(rs.getString("medio_pago"));
                         lista.add(m);
                         if (m.getVentaId() != null) {
                             porVenta.put(m.getVentaId(), m);

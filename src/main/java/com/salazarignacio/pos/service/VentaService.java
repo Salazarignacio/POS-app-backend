@@ -1,6 +1,9 @@
 package com.salazarignacio.pos.service;
 
 import com.salazarignacio.pos.dao.ClienteDAO;
+import com.salazarignacio.pos.dao.TurnoDAO;
+import com.salazarignacio.pos.model.MedioPago;
+import com.salazarignacio.pos.model.Turno;
 import com.salazarignacio.pos.dao.VentaDAO;
 import com.salazarignacio.pos.model.Venta;
 import com.salazarignacio.pos.model.VentaItem;
@@ -19,13 +22,18 @@ public class VentaService {
 
     private final VentaDAO ventaDAO;
     private final ClienteDAO clienteDAO;
+    private final TurnoDAO turnoDAO;
 
-    public VentaService(VentaDAO ventaDAO, ClienteDAO clienteDAO) {
+    public VentaService(VentaDAO ventaDAO, ClienteDAO clienteDAO, TurnoDAO turnoDAO) {
         this.ventaDAO = ventaDAO;
         this.clienteDAO = clienteDAO;
+        this.turnoDAO = turnoDAO;
     }
 
-    /** Valida la venta, recalcula los importes en el servidor y la registra. */
+    /**
+     * Valida la venta, recalcula los importes en el servidor y la registra en la caja abierta
+     * del usuario. Sin caja abierta no se puede vender (CajaCerradaException).
+     */
     public Venta registrar(Venta venta) {
         if (venta == null || venta.getItems() == null || venta.getItems().isEmpty()) {
             throw new IllegalArgumentException("La venta no tiene productos");
@@ -57,8 +65,15 @@ public class VentaService {
         venta.setDescuento(redondear(descuento));
         venta.setTotal(redondear(subtotal - descuento));
         venta.setCantidadArticulos(articulos);
+        // Una venta fiada no se cobra en el momento: su medio es siempre FIADO
+        venta.setMedioPago(venta.getClienteId() != null ? MedioPago.FIADO : MedioPago.validarAlCobrar(venta.getMedioPago()));
 
         try {
+            Turno turno = venta.getUsuario() == null ? null : turnoDAO.abiertoDe(venta.getUsuario());
+            if (turno == null) {
+                throw new CajaCerradaException();
+            }
+            venta.setTurnoId(turno.getId());
             if (venta.getClienteId() != null && clienteDAO.leer(venta.getClienteId()) == null) {
                 throw new IllegalArgumentException("El cliente de la venta fiada no existe");
             }

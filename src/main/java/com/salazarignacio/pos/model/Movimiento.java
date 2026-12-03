@@ -17,6 +17,9 @@ public class Movimiento {
     private Double monto;
     private Long ventaId;
     private String nota;
+    // Solo en pagos: con qué pagó y en qué turno de caja entró la plata
+    private String medioPago;
+    private Long turnoId;
     // Detalle de la venta, solo en las compras
     private List<VentaItem> items = new ArrayList<>();
 
@@ -85,5 +88,21 @@ public class Movimiento {
 
     public void setItems(List<VentaItem> items) {
         this.items = items;
+    }
+
+    public String getMedioPago() {
+        return medioPago;
+    }
+
+    public void setMedioPago(String medioPago) {
+        this.medioPago = medioPago;
+    }
+
+    public Long getTurnoId() {
+        return turnoId;
+    }
+
+    public void setTurnoId(Long turnoId) {
+        this.turnoId = turnoId;
     }
 }

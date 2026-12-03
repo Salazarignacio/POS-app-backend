@@ -74,7 +74,7 @@ public class VentaDAO {
      * todo en una sola transacción: si algo falla no queda nada a medias.
      */
     public void crear(Venta venta) throws SQLException {
-        String sqlVenta = "INSERT INTO venta (fecha, subtotal, descuento, total, cantidad_articulos, cliente_id, usuario) VALUES (?, ?, ?, ?, ?, ?, ?)";
+        String sqlVenta = "INSERT INTO venta (fecha, subtotal, descuento, total, cantidad_articulos, cliente_id, usuario, medio_pago, turno_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
         String sqlItem = "INSERT INTO venta_item (venta_id, producto_id, codigo, articulo, precio_unitario, cantidad, subtotal) VALUES (?, ?, ?, ?, ?, ?, ?)";
         // El stock baja hasta 0 como mínimo: la base no admite negativos y una venta
         // nunca debe rechazarse porque el stock cargado no esté al día.
@@ -95,6 +95,12 @@ public class VentaDAO {
                         stmt.setNull(6, Types.BIGINT);
                     }
                     stmt.setString(7, venta.getUsuario());
+                    stmt.setString(8, venta.getMedioPago());
+                    if (venta.getTurnoId() != null) {
+                        stmt.setLong(9, venta.getTurnoId());
+                    } else {
+                        stmt.setNull(9, Types.BIGINT);
+                    }
                     stmt.executeUpdate();
                     try (ResultSet rs = stmt.getGeneratedKeys()) {
                         if (!rs.next()) {
@@ -177,6 +183,9 @@ public class VentaDAO {
                         v.setClienteId(rs.wasNull() ? null : clienteId);
                         v.setClienteNombre(rs.getString("cliente_nombre"));
                         v.setUsuario(rs.getString("usuario"));
+                        v.setMedioPago(rs.getString("medio_pago"));
+                        long turnoId = rs.getLong("turno_id");
+                        v.setTurnoId(rs.wasNull() ? null : turnoId);
                         porId.put(v.getId(), v);
                     }
                 }

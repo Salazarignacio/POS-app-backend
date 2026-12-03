@@ -1,6 +1,9 @@
 package com.salazarignacio.pos.service;
 
 import com.salazarignacio.pos.dao.ClienteDAO;
+import com.salazarignacio.pos.dao.TurnoDAO;
+import com.salazarignacio.pos.model.MedioPago;
+import com.salazarignacio.pos.model.Turno;
 import com.salazarignacio.pos.model.Cliente;
 import com.salazarignacio.pos.model.Movimiento;
 import java.sql.SQLException;
@@ -13,9 +16,12 @@ public class ClienteService {
     private final ClienteDAO clienteDAO;
     private final VentaService ventaService;
 
-    public ClienteService(ClienteDAO clienteDAO, VentaService ventaService) {
+    private final TurnoDAO turnoDAO;
+
+    public ClienteService(ClienteDAO clienteDAO, VentaService ventaService, TurnoDAO turnoDAO) {
         this.clienteDAO = clienteDAO;
         this.ventaService = ventaService;
+        this.turnoDAO = turnoDAO;
     }
 
     public List<Cliente> listar() {
@@ -83,8 +89,11 @@ public class ClienteService {
         }
     }
 
-    /** Registra un pago (total o parcial) y devuelve el cliente con el saldo actualizado. */
-    public Cliente registrarPago(long id, Movimiento pago) {
+    /**
+     * Registra un pago (total o parcial) y devuelve el cliente con el saldo actualizado.
+     * Si quien cobra tiene la caja abierta, el pago queda en su turno (y si fue en efectivo, suma a su caja).
+     */
+    public Cliente registrarPago(long id, Movimiento pago, String usuario) {
         buscar(id);
         if (pago == null || pago.getMonto() == null || pago.getMonto() <= 0) {
             throw new IllegalArgumentException("El monto del pago tiene que ser mayor a cero");
@@ -95,7 +104,10 @@ public class ClienteService {
         m.setTipo(Movimiento.PAGO);
         m.setMonto(Math.round(pago.getMonto() * 100.0) / 100.0);
         m.setNota(recortar(pago.getNota(), 200));
+        m.setMedioPago(MedioPago.validarAlCobrar(pago.getMedioPago()));
         try {
+            Turno turno = usuario == null ? null : turnoDAO.abiertoDe(usuario);
+            m.setTurnoId(turno == null ? null : turno.getId());
             clienteDAO.registrarMovimiento(m);
             return clienteDAO.leer(id);
         } catch (SQLException e) {

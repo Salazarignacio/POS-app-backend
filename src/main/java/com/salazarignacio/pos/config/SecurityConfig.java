@@ -72,6 +72,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/ia/**").permitAll() // con límite de uso, ver IaService
                         // Los usuarios solo los ve y los maneja un administrador (va antes del GET público)
                         .requestMatchers("/api/usuarios/**").hasRole(ADMIN)
+                        // Caja: cada usuario maneja la suya; ver todas o cerrar la de otro es de administrador
+                        .requestMatchers(HttpMethod.GET, "/api/turnos/actual").hasAnyRole(ADMIN, CAJERO)
+                        .requestMatchers(HttpMethod.POST, "/api/turnos", "/api/turnos/actual/**").hasAnyRole(ADMIN, CAJERO)
+                        .requestMatchers("/api/turnos/**").hasRole(ADMIN)
                         .requestMatchers(HttpMethod.GET, "/api/**").permitAll()
                         // Lo que hace un cajero en la caja: vender, fiar (creando el cliente si no existe) y cobrar fiado
                         .requestMatchers(HttpMethod.POST, "/api/ventas").hasAnyRole(ADMIN, CAJERO)

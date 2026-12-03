@@ -24,8 +24,11 @@ CREATE TABLE IF NOT EXISTS venta (
     cantidad_articulos INT NOT NULL,
     cliente_id BIGINT NULL,
     usuario VARCHAR(100) NULL,
+    medio_pago VARCHAR(20) NULL,
+    turno_id BIGINT NULL,
     INDEX idx_venta_fecha (fecha),
-    INDEX idx_venta_cliente (cliente_id)
+    INDEX idx_venta_cliente (cliente_id),
+    INDEX idx_venta_turno (turno_id)
 );
 
 CREATE TABLE IF NOT EXISTS venta_item (
@@ -57,6 +60,8 @@ CREATE TABLE IF NOT EXISTS cuenta_movimiento (
     monto DOUBLE NOT NULL,
     venta_id BIGINT NULL,
     nota VARCHAR(200),
+    medio_pago VARCHAR(20) NULL,
+    turno_id BIGINT NULL,
     INDEX idx_mov_cliente (cliente_id, fecha),
     FOREIGN KEY (cliente_id) REFERENCES cliente(id) ON DELETE CASCADE,
     FOREIGN KEY (venta_id) REFERENCES venta(id) ON DELETE SET NULL
@@ -70,4 +75,31 @@ CREATE TABLE IF NOT EXISTS usuario (
     rol VARCHAR(10) NOT NULL,
     activo BOOLEAN NOT NULL DEFAULT TRUE,
     creado DATETIME NOT NULL
+);
+
+-- Caja por turnos: cada usuario abre su caja, vende y la cierra contando el efectivo
+CREATE TABLE IF NOT EXISTS turno (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    usuario VARCHAR(100) NOT NULL,
+    apertura DATETIME NOT NULL,
+    cierre DATETIME NULL,
+    monto_inicial DOUBLE NOT NULL,
+    monto_contado DOUBLE NULL,
+    nota VARCHAR(200),
+    cerrado_por VARCHAR(100),
+    INDEX idx_turno_usuario (usuario, cierre),
+    INDEX idx_turno_apertura (apertura)
+);
+
+-- Retiros e ingresos de efectivo durante un turno (pago a un proveedor, cambio, etc.)
+CREATE TABLE IF NOT EXISTS caja_movimiento (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    turno_id BIGINT NOT NULL,
+    fecha DATETIME NOT NULL,
+    tipo VARCHAR(10) NOT NULL,
+    monto DOUBLE NOT NULL,
+    nota VARCHAR(200),
+    usuario VARCHAR(100),
+    INDEX idx_caja_mov_turno (turno_id),
+    FOREIGN KEY (turno_id) REFERENCES turno(id) ON DELETE CASCADE
 );

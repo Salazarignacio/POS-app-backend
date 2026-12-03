@@ -45,6 +45,8 @@ El frontend que la consume es [POS-app-frontend](https://github.com/Salazarignac
 | `cliente` | Clientes con cuenta corriente (fiado) | Automática al arrancar |
 | `cuenta_movimiento` | Compras fiadas y pagos de cada cliente | Automática al arrancar |
 | `usuario` | Usuarios de la base (cajeros y administradores), con la contraseña cifrada | Automática al arrancar |
+| `turno` | Cajas por turno: quién la abrió, efectivo inicial, cierre y efectivo contado | Automática al arrancar |
+| `caja_movimiento` | Retiros e ingresos de efectivo durante un turno | Automática al arrancar |
 
 Las tablas de ventas y fiado se crean solas si no existen (`CREATE TABLE IF NOT EXISTS` al iniciar la aplicación), así que una base existente se actualiza sin correr SQL a mano. `init.sql` contiene el esquema completo para una base nueva.
 
@@ -79,6 +81,14 @@ Se definen en `src/main/resources/application.properties` con la sintaxis `${VAR
 * Un **cajero** puede vender, fiar y registrar pagos de fiado. Todo lo demás (productos, proveedores, editar o borrar clientes, usuarios) es solo para administradores.
 * El rol se lee de la base en cada pedido: si se desactiva a un usuario o se le cambia el rol, vale al instante aunque tenga la sesión abierta.
 * Los usuarios no se borran, se desactivan: las ventas guardan el nombre de quien las hizo.
+
+### Medios de pago y caja por turnos
+
+* Cada venta guarda su **medio de pago**: `EFECTIVO`, `DEBITO`, `CREDITO`, `TRANSFERENCIA` o `QR`. Las fiadas quedan como `FIADO`. Los pagos de fiado también guardan con qué se pagaron.
+* **Para vender hay que tener la caja abierta** (`POST /api/turnos` con el efectivo inicial). Sin caja abierta, `POST /api/ventas` responde **409** con `{"codigo":"CAJA_CERRADA"}`.
+* Durante el turno se registran **retiros e ingresos** de efectivo (`POST /api/turnos/actual/movimientos`).
+* Al cerrar (`POST /api/turnos/actual/cierre` con el efectivo contado) el sistema calcula el **efectivo esperado** = inicial + ventas en efectivo + cobros de fiado en efectivo + ingresos − retiros, y la **diferencia** con lo contado.
+* Un administrador ve todas las cajas (`GET /api/turnos?desde=&hasta=`) y puede cerrar la de otro usuario (`POST /api/turnos/{id}/cierre`).
 
 ### Seguridad e IA
 

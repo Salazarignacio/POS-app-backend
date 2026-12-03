@@ -4,11 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.salazarignacio.pos.dao.ClienteDAO;
+import com.salazarignacio.pos.dao.TurnoDAO;
+import com.salazarignacio.pos.model.MedioPago;
+import com.salazarignacio.pos.model.Turno;
 import com.salazarignacio.pos.dao.VentaDAO;
 import com.salazarignacio.pos.model.Cliente;
 import com.salazarignacio.pos.model.Venta;
@@ -19,6 +23,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -34,6 +39,18 @@ class VentaServiceTest {
     @Mock
     private ClienteDAO clienteDAO;
 
+    @Mock
+    private TurnoDAO turnoDAO;
+
+    /** "juan" tiene la caja abierta (turno 7); "pedro" no. */
+    @BeforeEach
+    void cajaAbierta() throws Exception {
+        Turno t = new Turno();
+        t.setId(7L);
+        t.setUsuario("juan");
+        lenient().when(turnoDAO.abiertoDe("juan")).thenReturn(t);
+    }
+
     @InjectMocks
     private VentaService ventaService;
 
@@ -47,6 +64,7 @@ class VentaServiceTest {
 
     private static Venta venta(VentaItem... items) {
         Venta v = new Venta();
+        v.setUsuario("juan");
         v.setItems(new java.util.ArrayList<>(List.of(items)));
         return v;
     }
@@ -159,5 +177,41 @@ class VentaServiceTest {
     void listarRechazaUnRangoInvertido() {
         assertThatThrownBy(() -> ventaService.listar(LocalDate.of(2026, 11, 30), LocalDate.of(2026, 11, 1)))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void laVentaQuedaEnLaCajaAbiertaYSinMedioEsEfectivo() throws Exception {
+        Venta v = ventaService.registrar(venta(item("Pan", 1000, 1)));
+        assertThat(v.getTurnoId()).isEqualTo(7L);
+        assertThat(v.getMedioPago()).isEqualTo(MedioPago.EFECTIVO);
+    }
+
+    @Test
+    void respetaElMedioElegidoYUnaVentaFiadaEsSiempreFiado() throws Exception {
+        Venta conDebito = venta(item("Pan", 1000, 1));
+        conDebito.setMedioPago("debito");
+        assertThat(ventaService.registrar(conDebito).getMedioPago()).isEqualTo(MedioPago.DEBITO);
+
+        when(clienteDAO.leer(3L)).thenReturn(new Cliente());
+        Venta fiada = venta(item("Pan", 1000, 1));
+        fiada.setClienteId(3L);
+        fiada.setMedioPago("EFECTIVO");
+        assertThat(ventaService.registrar(fiada).getMedioPago()).isEqualTo(MedioPago.FIADO);
+    }
+
+    @Test
+    void rechazaUnMedioDePagoInventado() throws Exception {
+        Venta v = venta(item("Pan", 1000, 1));
+        v.setMedioPago("CHEQUE");
+        assertThatThrownBy(() -> ventaService.registrar(v)).isInstanceOf(IllegalArgumentException.class);
+        verify(ventaDAO, never()).crear(any());
+    }
+
+    @Test
+    void sinCajaAbiertaNoSePuedeVender() throws Exception {
+        Venta v = venta(item("Pan", 1000, 1));
+        v.setUsuario("pedro");
+        assertThatThrownBy(() -> ventaService.registrar(v)).isInstanceOf(CajaCerradaException.class);
+        verify(ventaDAO, never()).crear(any());
     }
 }

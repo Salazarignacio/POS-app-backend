@@ -1,7 +1,9 @@
 package com.salazarignacio.pos.controller;
 
 import com.salazarignacio.pos.model.Venta;
+import com.salazarignacio.pos.service.CajaCerradaException;
 import com.salazarignacio.pos.service.VentaService;
+import java.util.Map;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import org.springframework.http.HttpStatus;
@@ -35,6 +37,9 @@ public class VentaController {
                 venta.setUsuario(auth != null ? auth.getName() : null);
             }
             return ResponseEntity.status(HttpStatus.CREATED).body(ventaService.registrar(venta));
+        } catch (CajaCerradaException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("codigo", CajaCerradaException.CODIGO, "error", e.getMessage()));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(e.getMessage());
         } catch (RuntimeException e) {
