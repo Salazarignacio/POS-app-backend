@@ -163,6 +163,7 @@ public class VentaDAO {
                     m.setTipo(Movimiento.COMPRA);
                     m.setMonto(venta.getTotal());
                     m.setVentaId(venta.getId());
+                    m.setUsuario(venta.getUsuario());
                     ClienteDAO.insertarMovimiento(conn, m);
                 }
                 conn.commit();

@@ -51,7 +51,10 @@ CREATE TABLE IF NOT EXISTS cliente (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
     nombre VARCHAR(100) NOT NULL,
     telefono VARCHAR(40),
-    creado DATETIME NOT NULL
+    creado DATETIME NOT NULL,
+    limite DOUBLE NULL,
+    creado_por VARCHAR(100) NULL,
+    autorizado_por VARCHAR(100) NULL
 );
 
 CREATE TABLE IF NOT EXISTS cuenta_movimiento (
@@ -64,6 +67,7 @@ CREATE TABLE IF NOT EXISTS cuenta_movimiento (
     nota VARCHAR(200),
     medio_pago VARCHAR(20) NULL,
     turno_id BIGINT NULL,
+    usuario VARCHAR(100) NULL,
     INDEX idx_mov_cliente (cliente_id, fecha),
     FOREIGN KEY (cliente_id) REFERENCES cliente(id) ON DELETE CASCADE,
     FOREIGN KEY (venta_id) REFERENCES venta(id) ON DELETE SET NULL

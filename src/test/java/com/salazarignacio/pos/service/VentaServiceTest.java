@@ -301,4 +301,53 @@ class VentaServiceTest {
         assertThat(a.getTurnoId()).isEqualTo(7L);
         assertThat(a.getTipo()).isEqualTo("QUITADO");
     }
+
+    // ----- Límite de crédito del fiado -----
+
+    private static Cliente clienteCon(Double saldo, Double limite) {
+        Cliente c = new Cliente();
+        c.setId(3L);
+        c.setNombre("Marta");
+        c.setSaldo(saldo);
+        c.setLimite(limite);
+        return c;
+    }
+
+    private Venta fiadaPorCajero(double precio) throws Exception {
+        when(ventaDAO.preciosDeLista(any())).thenReturn(java.util.Map.of(1L, precio));
+        Venta v = venta(delCatalogo(1L, "Pan", precio));
+        v.setClienteId(3L);
+        return v;
+    }
+
+    @Test
+    void fiarDentroDelLimiteNoNecesitaAutorizacion() throws Exception {
+        when(clienteDAO.leer(3L)).thenReturn(clienteCon(4000.0, 5000.0));
+        ventaService.registrar(fiadaPorCajero(1000), false);
+        verify(autorizacionService, never()).validar(any(), any());
+    }
+
+    @Test
+    void fiarPorEncimaDelLimiteNecesitaAutorizacion() throws Exception {
+        when(clienteDAO.leer(3L)).thenReturn(clienteCon(4500.0, 5000.0));
+        when(autorizacionService.validar(any(), any())).thenThrow(new AutorizacionRequeridaException("x"));
+        assertThatThrownBy(() -> ventaService.registrar(fiadaPorCajero(1000), false))
+                .isInstanceOf(AutorizacionRequeridaException.class);
+        verify(autorizacionService).validar(any(), org.mockito.ArgumentMatchers.contains("Marta quedaría debiendo $5500 (límite $5000)"));
+        verify(ventaDAO, never()).crear(any());
+    }
+
+    @Test
+    void sinLimiteSeFiaLibremente() throws Exception {
+        when(clienteDAO.leer(3L)).thenReturn(clienteCon(900000.0, null));
+        ventaService.registrar(fiadaPorCajero(1000), false);
+        verify(autorizacionService, never()).validar(any(), any());
+    }
+
+    @Test
+    void unAdministradorFiaPorEncimaDelLimiteSinAutorizacion() throws Exception {
+        when(clienteDAO.leer(3L)).thenReturn(clienteCon(4500.0, 5000.0));
+        ventaService.registrar(fiadaPorCajero(1000), true);
+        verify(autorizacionService, never()).validar(any(), any());
+    }
 }

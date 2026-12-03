@@ -59,10 +59,15 @@ public class ClienteDAO {
                     stmt.execute("ALTER TABLE venta ADD COLUMN cliente_id BIGINT NULL, ADD INDEX idx_venta_cliente (cliente_id)");
                 }
             }
+            // Control del fiado: límite de crédito, quién creó cada cliente y quién registró cada movimiento
+            TurnoDAO.agregarColumna(stmt, "cliente", "limite", "DOUBLE NULL");
+            TurnoDAO.agregarColumna(stmt, "cliente", "creado_por", "VARCHAR(100) NULL");
+            TurnoDAO.agregarColumna(stmt, "cliente", "autorizado_por", "VARCHAR(100) NULL");
+            TurnoDAO.agregarColumna(stmt, "cuenta_movimiento", "usuario", "VARCHAR(100) NULL");
         }
     }
 
-    private static final String SQL_CLIENTES = "SELECT c.id, c.nombre, c.telefono,"
+    private static final String SQL_CLIENTES = "SELECT c.id, c.nombre, c.telefono, c.limite, c.creado_por, c.autorizado_por,"
             + " COALESCE(SUM(CASE WHEN m.tipo = 'compra' THEN m.monto WHEN m.tipo = 'pago' THEN -m.monto ELSE 0 END), 0) AS saldo,"
             + " MAX(m.fecha) AS ultimo"
             + " FROM cliente c LEFT JOIN cuenta_movimiento m ON m.cliente_id = c.id";
@@ -74,12 +79,16 @@ public class ClienteDAO {
         c.setTelefono(rs.getString("telefono"));
         c.setSaldo(Math.round(rs.getDouble("saldo") * 100.0) / 100.0);
         c.setUltimoMovimiento(rs.getObject("ultimo", LocalDateTime.class));
+        double limite = rs.getDouble("limite");
+        c.setLimite(rs.wasNull() ? null : limite);
+        c.setCreadoPor(rs.getString("creado_por"));
+        c.setAutorizadoPor(rs.getString("autorizado_por"));
         return c;
     }
 
     public List<Cliente> leerTodos() throws SQLException {
         List<Cliente> lista = new ArrayList<>();
-        String sql = SQL_CLIENTES + " GROUP BY c.id, c.nombre, c.telefono ORDER BY saldo DESC, c.nombre";
+        String sql = SQL_CLIENTES + " GROUP BY c.id, c.nombre, c.telefono, c.limite, c.creado_por, c.autorizado_por ORDER BY saldo DESC, c.nombre";
         try (Connection conn = dataSource.getConnection(); PreparedStatement stmt = conn.prepareStatement(sql);
                 ResultSet rs = stmt.executeQuery()) {
             while (rs.next()) {
@@ -90,7 +99,7 @@ public class ClienteDAO {
     }
 
     public Cliente leer(long id) throws SQLException {
-        String sql = SQL_CLIENTES + " WHERE c.id = ? GROUP BY c.id, c.nombre, c.telefono";
+        String sql = SQL_CLIENTES + " WHERE c.id = ? GROUP BY c.id, c.nombre, c.telefono, c.limite, c.creado_por, c.autorizado_por";
         try (Connection conn = dataSource.getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setLong(1, id);
             try (ResultSet rs = stmt.executeQuery()) {
@@ -100,12 +109,19 @@ public class ClienteDAO {
     }
 
     public void crear(Cliente c, LocalDateTime ahora) throws SQLException {
-        String sql = "INSERT INTO cliente (nombre, telefono, creado) VALUES (?, ?, ?)";
+        String sql = "INSERT INTO cliente (nombre, telefono, creado, limite, creado_por, autorizado_por) VALUES (?, ?, ?, ?, ?, ?)";
         try (Connection conn = dataSource.getConnection();
                 PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             stmt.setString(1, c.getNombre());
             stmt.setString(2, c.getTelefono());
             stmt.setObject(3, ahora);
+            if (c.getLimite() != null) {
+                stmt.setDouble(4, c.getLimite());
+            } else {
+                stmt.setNull(4, Types.DOUBLE);
+            }
+            stmt.setString(5, c.getCreadoPor());
+            stmt.setString(6, c.getAutorizadoPor());
             stmt.executeUpdate();
             try (ResultSet rs = stmt.getGeneratedKeys()) {
                 if (rs.next()) {
@@ -116,11 +132,16 @@ public class ClienteDAO {
     }
 
     public boolean actualizar(long id, Cliente c) throws SQLException {
-        String sql = "UPDATE cliente SET nombre = ?, telefono = ? WHERE id = ?";
+        String sql = "UPDATE cliente SET nombre = ?, telefono = ?, limite = ? WHERE id = ?";
         try (Connection conn = dataSource.getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, c.getNombre());
             stmt.setString(2, c.getTelefono());
-            stmt.setLong(3, id);
+            if (c.getLimite() != null) {
+                stmt.setDouble(3, c.getLimite());
+            } else {
+                stmt.setNull(3, Types.DOUBLE);
+            }
+            stmt.setLong(4, id);
             return stmt.executeUpdate() > 0;
         }
     }
@@ -156,7 +177,7 @@ public class ClienteDAO {
 
     /** Inserta un movimiento usando una conexión existente (para hacerlo dentro de otra transacción). */
     public static void insertarMovimiento(Connection conn, Movimiento m) throws SQLException {
-        String sql = "INSERT INTO cuenta_movimiento (cliente_id, fecha, tipo, monto, venta_id, nota, medio_pago, turno_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO cuenta_movimiento (cliente_id, fecha, tipo, monto, venta_id, nota, medio_pago, turno_id, usuario) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
         try (PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             stmt.setLong(1, m.getClienteId());
             stmt.setObject(2, m.getFecha());
@@ -174,6 +195,7 @@ public class ClienteDAO {
             } else {
                 stmt.setNull(8, Types.BIGINT);
             }
+            stmt.setString(9, m.getUsuario());
             stmt.executeUpdate();
             try (ResultSet rs = stmt.getGeneratedKeys()) {
                 if (rs.next()) {
@@ -205,6 +227,7 @@ public class ClienteDAO {
                         m.setVentaId(rs.wasNull() ? null : ventaId);
                         m.setNota(rs.getString("nota"));
                         m.setMedioPago(rs.getString("medio_pago"));
+                        m.setUsuario(rs.getString("usuario"));
                         lista.add(m);
                         if (m.getVentaId() != null) {
                             porVenta.put(m.getVentaId(), m);

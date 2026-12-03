@@ -18,10 +18,14 @@ public class ClienteService {
 
     private final TurnoDAO turnoDAO;
 
-    public ClienteService(ClienteDAO clienteDAO, VentaService ventaService, TurnoDAO turnoDAO) {
+    private final AutorizacionService autorizacionService;
+
+    public ClienteService(ClienteDAO clienteDAO, VentaService ventaService, TurnoDAO turnoDAO,
+            AutorizacionService autorizacionService) {
         this.clienteDAO = clienteDAO;
         this.ventaService = ventaService;
         this.turnoDAO = turnoDAO;
+        this.autorizacionService = autorizacionService;
     }
 
     public List<Cliente> listar() {
@@ -44,8 +48,19 @@ public class ClienteService {
         }
     }
 
-    public Cliente crear(Cliente c) {
+    /**
+     * Crea un cliente de fiado. Un cajero necesita la autorización de un administrador: si no, podría inventar
+     * un cliente, fiarle mercadería y que la deuda nunca se cobre. Solo un administrador fija el límite de crédito.
+     */
+    public Cliente crear(Cliente c, String usuario, boolean esAdmin) {
         limpiar(c);
+        c.setCreadoPor(usuario);
+        c.setAutorizadoPor(null);
+        if (!esAdmin) {
+            c.setLimite(null);
+            c.setAutorizadoPor(autorizacionService.validar(c.getAutorizacion(),
+                    "Un administrador tiene que autorizar el cliente nuevo de fiado (" + c.getNombre() + ")."));
+        }
         try {
             clienteDAO.crear(c, ventaService.ahora());
             return clienteDAO.leer(c.getId());
@@ -105,6 +120,7 @@ public class ClienteService {
         m.setMonto(Math.round(pago.getMonto() * 100.0) / 100.0);
         m.setNota(recortar(pago.getNota(), 200));
         m.setMedioPago(MedioPago.validarAlCobrar(pago.getMedioPago()));
+        m.setUsuario(usuario);
         try {
             Turno turno = usuario == null ? null : turnoDAO.abiertoDe(usuario);
             m.setTurnoId(turno == null ? null : turno.getId());
@@ -118,6 +134,12 @@ public class ClienteService {
     private void limpiar(Cliente c) {
         if (c == null || c.getNombre() == null || c.getNombre().isBlank()) {
             throw new IllegalArgumentException("El cliente necesita un nombre");
+        }
+        if (c.getLimite() != null) {
+            if (c.getLimite() < 0) {
+                throw new IllegalArgumentException("El límite de crédito no puede ser negativo");
+            }
+            c.setLimite(Math.round(c.getLimite() * 100.0) / 100.0);
         }
         c.setNombre(recortar(c.getNombre().trim().replaceAll("\\s+", " "), 100));
         String tel = c.getTelefono() == null ? "" : c.getTelefono().replaceAll("[^0-9+]", "");

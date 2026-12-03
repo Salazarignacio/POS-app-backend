@@ -20,6 +20,8 @@ public class Movimiento {
     // Solo en pagos: con qué pagó y en qué turno de caja entró la plata
     private String medioPago;
     private Long turnoId;
+    // Quién lo registró: el que vendió fiado o el que cobró el pago
+    private String usuario;
     // Detalle de la venta, solo en las compras
     private List<VentaItem> items = new ArrayList<>();
 
@@ -104,5 +106,13 @@ public class Movimiento {
 
     public void setTurnoId(Long turnoId) {
         this.turnoId = turnoId;
+    }
+
+    public String getUsuario() {
+        return usuario;
+    }
+
+    public void setUsuario(String usuario) {
+        this.usuario = usuario;
     }
 }

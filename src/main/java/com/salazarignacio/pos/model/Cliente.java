@@ -10,6 +10,14 @@ public class Cliente {
     private String telefono;
     private Double saldo;
     private LocalDateTime ultimoMovimiento;
+    // Límite de crédito: hasta cuánto puede deber. Null = sin límite. Lo fija un administrador.
+    private Double limite;
+    // Quién lo dio de alta y, si fue un cajero, qué administrador lo autorizó
+    private String creadoPor;
+    private String autorizadoPor;
+    // Autorización de un administrador para que un cajero cree el cliente (la manda la app, no se devuelve)
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+    private String autorizacion;
 
     public Cliente() {
     }
@@ -52,5 +60,37 @@ public class Cliente {
 
     public void setUltimoMovimiento(LocalDateTime ultimoMovimiento) {
         this.ultimoMovimiento = ultimoMovimiento;
+    }
+
+    public Double getLimite() {
+        return limite;
+    }
+
+    public void setLimite(Double limite) {
+        this.limite = limite;
+    }
+
+    public String getCreadoPor() {
+        return creadoPor;
+    }
+
+    public void setCreadoPor(String creadoPor) {
+        this.creadoPor = creadoPor;
+    }
+
+    public String getAutorizadoPor() {
+        return autorizadoPor;
+    }
+
+    public void setAutorizadoPor(String autorizadoPor) {
+        this.autorizadoPor = autorizadoPor;
+    }
+
+    public String getAutorizacion() {
+        return autorizacion;
+    }
+
+    public void setAutorizacion(String autorizacion) {
+        this.autorizacion = autorizacion;
     }
 }

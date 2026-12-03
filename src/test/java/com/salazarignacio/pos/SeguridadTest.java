@@ -286,6 +286,13 @@ class SeguridadTest {
     }
 
     @Test
+    void losClientesDeFiadoNoSonPublicos() throws Exception {
+        // Nombre, teléfono y deuda de cada cliente: solo con sesión
+        mvc.perform(get("/api/clientes")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/clientes/1/movimientos")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void elControlDeStockEsSoloParaAdministradores() throws Exception {
         // Quien carga entradas o conteos podría tapar un faltante: un cajero no puede, y nada es público
         mvc.perform(get("/api/stock/movimientos")).andExpect(status().isUnauthorized());

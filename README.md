@@ -98,6 +98,13 @@ Se definen en `src/main/resources/application.properties` con la sintaxis `${VAR
 * Cada renglón de venta guarda el **precio de lista**, y la venta o el retiro, **quién autorizó**.
 * **Anulaciones**: lo que estuvo en el carrito y no se cobró queda registrado a nombre del cajero: productos sacados o cantidades bajadas (se mandan con la venta) y carritos cancelados (`POST /api/anulaciones`). El resumen de cada caja muestra cuántas hubo y por cuánto.
 
+### Control del fiado
+
+* **Los clientes no son públicos**: `GET /api/clientes/**` necesita sesión (administrador o cajero).
+* **Un cajero no crea clientes solo**: `POST /api/clientes` de un cajero necesita la autorización de un administrador (si no, **409** `AUTORIZACION_REQUERIDA`). Cada cliente guarda quién lo creó y quién autorizó.
+* **Límite de crédito** por cliente (`limite`, vacío = sin límite), que fija solo un administrador. Si con una venta fiada el cliente pasa su límite, un cajero necesita autorización.
+* Cada compra fiada y cada pago guardan **quién lo registró**.
+
 ### Control de stock
 
 Solo administradores (`/api/stock/**`): quien carga entradas o conteos podría tapar un faltante.

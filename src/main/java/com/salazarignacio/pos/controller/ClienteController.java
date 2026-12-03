@@ -1,5 +1,8 @@
 package com.salazarignacio.pos.controller;
 
+import com.salazarignacio.pos.config.SecurityConfig;
+import com.salazarignacio.pos.service.AutorizacionRequeridaException;
+
 import com.salazarignacio.pos.model.Cliente;
 import com.salazarignacio.pos.model.Movimiento;
 import com.salazarignacio.pos.service.ClienteService;
@@ -31,6 +34,9 @@ public class ClienteController {
         try {
             Object cuerpo = accion.get();
             return cuerpo == null ? ResponseEntity.noContent().build() : ResponseEntity.status(ok).body(cuerpo);
+        } catch (AutorizacionRequeridaException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(java.util.Map.of("codigo", AutorizacionRequeridaException.CODIGO, "error", e.getMessage()));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(e.getMessage());
         } catch (RuntimeException e) {
@@ -50,8 +56,9 @@ public class ClienteController {
     }
 
     @PostMapping
-    public ResponseEntity<?> crear(@RequestBody Cliente cliente) {
-        return responder(HttpStatus.CREATED, () -> clienteService.crear(cliente));
+    public ResponseEntity<?> crear(@RequestBody Cliente cliente, Authentication auth) {
+        return responder(HttpStatus.CREATED,
+                () -> clienteService.crear(cliente, auth.getName(), SecurityConfig.esAdmin(auth)));
     }
 
     @PutMapping("/{id}")

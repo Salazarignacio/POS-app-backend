@@ -3,6 +3,7 @@ package com.salazarignacio.pos.service;
 import com.salazarignacio.pos.dao.ClienteDAO;
 import com.salazarignacio.pos.dao.TurnoDAO;
 import com.salazarignacio.pos.model.Anulacion;
+import com.salazarignacio.pos.model.Cliente;
 import com.salazarignacio.pos.model.MedioPago;
 import com.salazarignacio.pos.model.Turno;
 import com.salazarignacio.pos.dao.VentaDAO;
@@ -79,7 +80,7 @@ public class VentaService {
         venta.setDescuento(redondear(descuento));
         venta.setTotal(redondear(subtotal - descuento));
         venta.setCantidadArticulos(articulos);
-        controlarPrecios(venta, esAdmin);
+        controlarPrecios(venta, esAdmin, motivoLimite(venta));
         venta.setAnulaciones(limpiarAnulaciones(venta));
 
         // Una venta fiada no se cobra en el momento: su medio es siempre FIADO
@@ -104,8 +105,38 @@ public class VentaService {
         }
     }
 
-    /** Completa el precio de lista de cada renglón y exige autorización si el cajero cobró de menos. */
-    private void controlarPrecios(Venta venta, boolean esAdmin) {
+    /**
+     * Venta fiada: si con esta compra el cliente pasa su límite de crédito, devuelve el motivo para pedir
+     * autorización. Null si no hay límite o no lo pasa.
+     */
+    private String motivoLimite(Venta venta) {
+        if (venta.getClienteId() == null) {
+            return null;
+        }
+        Cliente cliente;
+        try {
+            cliente = clienteDAO.leer(venta.getClienteId());
+        } catch (SQLException e) {
+            throw new RuntimeException("Error al leer el cliente: " + e.getMessage(), e);
+        }
+        if (cliente == null) {
+            throw new IllegalArgumentException("El cliente de la venta fiada no existe");
+        }
+        if (cliente.getLimite() == null) {
+            return null;
+        }
+        double deuda = redondear((cliente.getSaldo() == null ? 0 : cliente.getSaldo()) + venta.getTotal());
+        if (deuda <= cliente.getLimite() + 0.005) {
+            return null;
+        }
+        return cliente.getNombre() + " quedaría debiendo $" + formato(deuda) + " (límite $" + formato(cliente.getLimite()) + ")";
+    }
+
+    /**
+     * Completa el precio de lista de cada renglón y exige autorización si el cajero cobró de menos,
+     * descontó, vendió algo fuera del catálogo o fía por encima del límite del cliente.
+     */
+    private void controlarPrecios(Venta venta, boolean esAdmin, String motivoLimite) {
         Map<Long, Double> lista;
         try {
             lista = ventaDAO.preciosDeLista(venta.getItems().stream()
@@ -127,6 +158,9 @@ public class VentaService {
         }
         if (venta.getDescuento() > 0) {
             motivos.add("descuento de $" + formato(venta.getDescuento()));
+        }
+        if (motivoLimite != null) {
+            motivos.add(motivoLimite);
         }
 
         venta.setAutorizadoPor(null);
