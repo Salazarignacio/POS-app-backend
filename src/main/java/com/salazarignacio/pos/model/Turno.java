@@ -35,6 +35,33 @@ public class Turno {
     /** Contado menos esperado (null mientras está abierto). Negativo = falta plata. */
     private Double diferencia;
     private List<CajaMovimiento> movimientos = new ArrayList<>();
+    private List<Anulacion> anulaciones = new ArrayList<>();
+    private boolean ciego;
+    private Integer cantidadAnulaciones = 0;
+    private Double montoAnulado = 0.0;
+    // Ventas con precio rebajado o descuento autorizados por un administrador
+    private Integer ventasAutorizadas = 0;
+
+    /**
+     * Cierre ciego: lo que ve un cajero de su propia caja. Sin el efectivo esperado ni los totales de venta,
+     * para que cuente lo que hay en el cajón sin saber cuánto "debería" haber. La diferencia la ve el administrador.
+     */
+    public Turno ciego() {
+        ciego = true;
+        ventasPorMedio = null;
+        cantidadPorMedio = null;
+        cobrosFiadoPorMedio = null;
+        totalVentas = null;
+        efectivoEsperado = null;
+        diferencia = null;
+        anulaciones = null;
+        montoAnulado = null;
+        return this;
+    }
+
+    public boolean isCiego() {
+        return ciego;
+    }
 
     public boolean isAbierto() {
         return cierre == null;
@@ -182,5 +209,37 @@ public class Turno {
 
     public void setMovimientos(List<CajaMovimiento> movimientos) {
         this.movimientos = movimientos;
+    }
+
+    public List<Anulacion> getAnulaciones() {
+        return anulaciones;
+    }
+
+    public void setAnulaciones(List<Anulacion> anulaciones) {
+        this.anulaciones = anulaciones;
+    }
+
+    public Integer getCantidadAnulaciones() {
+        return cantidadAnulaciones;
+    }
+
+    public void setCantidadAnulaciones(Integer cantidadAnulaciones) {
+        this.cantidadAnulaciones = cantidadAnulaciones;
+    }
+
+    public Double getMontoAnulado() {
+        return montoAnulado;
+    }
+
+    public void setMontoAnulado(Double montoAnulado) {
+        this.montoAnulado = montoAnulado;
+    }
+
+    public Integer getVentasAutorizadas() {
+        return ventasAutorizadas;
+    }
+
+    public void setVentasAutorizadas(Integer ventasAutorizadas) {
+        this.ventasAutorizadas = ventasAutorizadas;
     }
 }

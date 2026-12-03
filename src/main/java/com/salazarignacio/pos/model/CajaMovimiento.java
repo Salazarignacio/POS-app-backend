@@ -15,6 +15,10 @@ public class CajaMovimiento {
     private Double monto;
     private String nota;
     private String usuario;
+    // Autorización de un administrador para un retiro de un cajero (la manda la app, no se devuelve)
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+    private String autorizacion;
+    private String autorizadoPor;
 
     public Long getId() {
         return id;
@@ -70,5 +74,21 @@ public class CajaMovimiento {
 
     public void setUsuario(String usuario) {
         this.usuario = usuario;
+    }
+
+    public String getAutorizacion() {
+        return autorizacion;
+    }
+
+    public void setAutorizacion(String autorizacion) {
+        this.autorizacion = autorizacion;
+    }
+
+    public String getAutorizadoPor() {
+        return autorizadoPor;
+    }
+
+    public void setAutorizadoPor(String autorizadoPor) {
+        this.autorizadoPor = autorizadoPor;
     }
 }

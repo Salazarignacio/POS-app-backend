@@ -3,6 +3,7 @@ package com.salazarignacio.pos.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -42,6 +43,9 @@ class VentaServiceTest {
     @Mock
     private TurnoDAO turnoDAO;
 
+    @Mock
+    private AutorizacionService autorizacionService;
+
     /** "juan" tiene la caja abierta (turno 7); "pedro" no. */
     @BeforeEach
     void cajaAbierta() throws Exception {
@@ -78,7 +82,7 @@ class VentaServiceTest {
         v.setCantidadArticulos(99);
         v.setDescuento(100.0);
 
-        Venta guardada = ventaService.registrar(v);
+        Venta guardada = ventaService.registrar(v, true);
 
         assertThat(guardada.getItems()).extracting(VentaItem::getSubtotal).containsExactly(5000.20, 3599.97);
         assertThat(guardada.getSubtotal()).isEqualTo(8600.17);
@@ -92,18 +96,18 @@ class VentaServiceTest {
     void elDescuentoNoPuedeSerNegativoNiMayorQueElSubtotal() throws Exception {
         Venta negativo = venta(item("Pan", 1000, 1));
         negativo.setDescuento(-500.0);
-        assertThat(ventaService.registrar(negativo).getTotal()).isEqualTo(1000.0);
+        assertThat(ventaService.registrar(negativo, true).getTotal()).isEqualTo(1000.0);
 
         Venta excesivo = venta(item("Pan", 1000, 1));
         excesivo.setDescuento(5000.0);
-        Venta guardada = ventaService.registrar(excesivo);
+        Venta guardada = ventaService.registrar(excesivo, true);
         assertThat(guardada.getDescuento()).isEqualTo(1000.0);
         assertThat(guardada.getTotal()).isZero();
     }
 
     @Test
     void laFechaEsLaHoraDeArgentina() throws Exception {
-        Venta guardada = ventaService.registrar(venta(item("Pan", 1000, 1)));
+        Venta guardada = ventaService.registrar(venta(item("Pan", 1000, 1)), true);
 
         LocalDateTime ahoraArgentina = LocalDateTime.now(ZoneId.of("America/Argentina/Buenos_Aires"));
         assertThat(ChronoUnit.SECONDS.between(guardada.getFecha(), ahoraArgentina)).isBetween(0L, 5L);
@@ -112,20 +116,20 @@ class VentaServiceTest {
 
     @Test
     void rechazaUnaVentaSinProductos() throws Exception {
-        assertThatThrownBy(() -> ventaService.registrar(venta()))
+        assertThatThrownBy(() -> ventaService.registrar(venta(), true))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("no tiene productos");
-        assertThatThrownBy(() -> ventaService.registrar(null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ventaService.registrar(null, true)).isInstanceOf(IllegalArgumentException.class);
         verify(ventaDAO, never()).crear(any());
     }
 
     @Test
     void rechazaCantidadesYPreciosInvalidos() throws Exception {
-        assertThatThrownBy(() -> ventaService.registrar(venta(item("Pan", 1000, 0))))
+        assertThatThrownBy(() -> ventaService.registrar(venta(item("Pan", 1000, 0)), true))
                 .hasMessageContaining("Cantidad inválida para Pan");
-        assertThatThrownBy(() -> ventaService.registrar(venta(item("Pan", -1, 1))))
+        assertThatThrownBy(() -> ventaService.registrar(venta(item("Pan", -1, 1)), true))
                 .hasMessageContaining("Precio inválido para Pan");
-        assertThatThrownBy(() -> ventaService.registrar(venta(item(" ", 1000, 1))))
+        assertThatThrownBy(() -> ventaService.registrar(venta(item(" ", 1000, 1)), true))
                 .hasMessageContaining("sin nombre");
         verify(ventaDAO, never()).crear(any());
     }
@@ -136,7 +140,7 @@ class VentaServiceTest {
         fiada.setClienteId(7L);
         when(clienteDAO.leer(7L)).thenReturn(null);
 
-        assertThatThrownBy(() -> ventaService.registrar(fiada))
+        assertThatThrownBy(() -> ventaService.registrar(fiada, true))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("no existe");
         verify(ventaDAO, never()).crear(any());
@@ -148,7 +152,7 @@ class VentaServiceTest {
         fiada.setClienteId(7L);
         when(clienteDAO.leer(7L)).thenReturn(new Cliente());
 
-        ventaService.registrar(fiada);
+        ventaService.registrar(fiada, true);
 
         verify(ventaDAO).crear(fiada);
     }
@@ -157,7 +161,7 @@ class VentaServiceTest {
     void unErrorDeLaBaseSeInformaComoErrorDelServidor() throws Exception {
         doThrow(new SQLException("se cayó la conexión")).when(ventaDAO).crear(any());
 
-        assertThatThrownBy(() -> ventaService.registrar(venta(item("Pan", 1000, 1))))
+        assertThatThrownBy(() -> ventaService.registrar(venta(item("Pan", 1000, 1)), true))
                 .isInstanceOf(RuntimeException.class)
                 .isNotInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("se cayó la conexión");
@@ -181,7 +185,7 @@ class VentaServiceTest {
 
     @Test
     void laVentaQuedaEnLaCajaAbiertaYSinMedioEsEfectivo() throws Exception {
-        Venta v = ventaService.registrar(venta(item("Pan", 1000, 1)));
+        Venta v = ventaService.registrar(venta(item("Pan", 1000, 1)), true);
         assertThat(v.getTurnoId()).isEqualTo(7L);
         assertThat(v.getMedioPago()).isEqualTo(MedioPago.EFECTIVO);
     }
@@ -190,20 +194,20 @@ class VentaServiceTest {
     void respetaElMedioElegidoYUnaVentaFiadaEsSiempreFiado() throws Exception {
         Venta conDebito = venta(item("Pan", 1000, 1));
         conDebito.setMedioPago("debito");
-        assertThat(ventaService.registrar(conDebito).getMedioPago()).isEqualTo(MedioPago.DEBITO);
+        assertThat(ventaService.registrar(conDebito, true).getMedioPago()).isEqualTo(MedioPago.DEBITO);
 
         when(clienteDAO.leer(3L)).thenReturn(new Cliente());
         Venta fiada = venta(item("Pan", 1000, 1));
         fiada.setClienteId(3L);
         fiada.setMedioPago("EFECTIVO");
-        assertThat(ventaService.registrar(fiada).getMedioPago()).isEqualTo(MedioPago.FIADO);
+        assertThat(ventaService.registrar(fiada, true).getMedioPago()).isEqualTo(MedioPago.FIADO);
     }
 
     @Test
     void rechazaUnMedioDePagoInventado() throws Exception {
         Venta v = venta(item("Pan", 1000, 1));
         v.setMedioPago("CHEQUE");
-        assertThatThrownBy(() -> ventaService.registrar(v)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ventaService.registrar(v, true)).isInstanceOf(IllegalArgumentException.class);
         verify(ventaDAO, never()).crear(any());
     }
 
@@ -211,7 +215,90 @@ class VentaServiceTest {
     void sinCajaAbiertaNoSePuedeVender() throws Exception {
         Venta v = venta(item("Pan", 1000, 1));
         v.setUsuario("pedro");
-        assertThatThrownBy(() -> ventaService.registrar(v)).isInstanceOf(CajaCerradaException.class);
+        assertThatThrownBy(() -> ventaService.registrar(v, true)).isInstanceOf(CajaCerradaException.class);
         verify(ventaDAO, never()).crear(any());
+    }
+
+    // ----- Controles contra robos (cajero, no administrador) -----
+
+    private static VentaItem delCatalogo(long id, String articulo, double precio) {
+        VentaItem it = item(articulo, precio, 1);
+        it.setProductoId(id);
+        return it;
+    }
+
+    @Test
+    void unCajeroAPrecioDeListaNoNecesitaAutorizacion() throws Exception {
+        when(ventaDAO.preciosDeLista(any())).thenReturn(java.util.Map.of(1L, 1000.0));
+        Venta v = ventaService.registrar(venta(delCatalogo(1L, "Pan", 1000)), false);
+        assertThat(v.getAutorizadoPor()).isNull();
+        assertThat(v.getItems().get(0).getPrecioLista()).isEqualTo(1000.0);
+        verify(autorizacionService, never()).validar(any(), any());
+        verify(ventaDAO).crear(v);
+    }
+
+    @Test
+    void unCajeroQueBajaElPrecioNecesitaAutorizacion() throws Exception {
+        when(ventaDAO.preciosDeLista(any())).thenReturn(java.util.Map.of(1L, 1000.0));
+        when(autorizacionService.validar(any(), any())).thenThrow(new AutorizacionRequeridaException("x"));
+        assertThatThrownBy(() -> ventaService.registrar(venta(delCatalogo(1L, "Pan", 500)), false))
+                .isInstanceOf(AutorizacionRequeridaException.class);
+        verify(ventaDAO, never()).crear(any());
+    }
+
+    @Test
+    void unCajeroQueDescuentaNecesitaAutorizacion() throws Exception {
+        when(ventaDAO.preciosDeLista(any())).thenReturn(java.util.Map.of(1L, 1000.0));
+        when(autorizacionService.validar(any(), any())).thenThrow(new AutorizacionRequeridaException("x"));
+        Venta v = venta(delCatalogo(1L, "Pan", 1000));
+        v.setDescuento(100.0);
+        assertThatThrownBy(() -> ventaService.registrar(v, false)).isInstanceOf(AutorizacionRequeridaException.class);
+    }
+
+    @Test
+    void unCajeroQueVendeAlgoFueraDelCatalogoNecesitaAutorizacion() throws Exception {
+        when(autorizacionService.validar(any(), any())).thenThrow(new AutorizacionRequeridaException("x"));
+        assertThatThrownBy(() -> ventaService.registrar(venta(item("Cualquier cosa", 10, 1)), false))
+                .isInstanceOf(AutorizacionRequeridaException.class);
+    }
+
+    @Test
+    void conAutorizacionValidaSeGuardaQuienAutorizo() throws Exception {
+        when(ventaDAO.preciosDeLista(any())).thenReturn(java.util.Map.of(1L, 1000.0));
+        when(autorizacionService.validar(eq("firma"), any())).thenReturn("duena");
+        Venta v = venta(delCatalogo(1L, "Pan", 800));
+        v.setAutorizacion("firma");
+        ventaService.registrar(v, false);
+        assertThat(v.getAutorizadoPor()).isEqualTo("duena");
+    }
+
+    @Test
+    void subirElPrecioNoNecesitaAutorizacion() throws Exception {
+        when(ventaDAO.preciosDeLista(any())).thenReturn(java.util.Map.of(1L, 1000.0));
+        ventaService.registrar(venta(delCatalogo(1L, "Pan", 1200)), false);
+        verify(autorizacionService, never()).validar(any(), any());
+    }
+
+    @Test
+    void lasAnulacionesSeGuardanConLaVentaYSeIgnoranLasInvalidas() throws Exception {
+        when(ventaDAO.preciosDeLista(any())).thenReturn(java.util.Map.of(1L, 1000.0));
+        Venta v = venta(delCatalogo(1L, "Pan", 1000));
+        com.salazarignacio.pos.model.Anulacion ok = new com.salazarignacio.pos.model.Anulacion();
+        ok.setArticulo("Coca 2L");
+        ok.setCantidad(2);
+        ok.setPrecioUnitario(3000.0);
+        ok.setUsuario("otro"); // se ignora: vale el de la venta
+        com.salazarignacio.pos.model.Anulacion mala = new com.salazarignacio.pos.model.Anulacion();
+        mala.setArticulo("Sin cantidad");
+        v.setAnulaciones(new java.util.ArrayList<>(List.of(ok, mala)));
+
+        ventaService.registrar(v, false);
+
+        assertThat(v.getAnulaciones()).hasSize(1);
+        var a = v.getAnulaciones().get(0);
+        assertThat(a.getMonto()).isEqualTo(6000.0);
+        assertThat(a.getUsuario()).isEqualTo("juan");
+        assertThat(a.getTurnoId()).isEqualTo(7L);
+        assertThat(a.getTipo()).isEqualTo("QUITADO");
     }
 }

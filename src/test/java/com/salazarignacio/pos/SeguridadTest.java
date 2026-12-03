@@ -59,7 +59,7 @@ import org.springframework.test.web.servlet.MockMvc;
             "app.auth.jwt-secret=clave-jwt-de-prueba-con-mas-de-32-caracteres",
             "app.cors.origins=https://*.vercel.app"
         })
-@Import({SecurityConfig.class, UsuarioService.class})
+@Import({SecurityConfig.class, UsuarioService.class, com.salazarignacio.pos.service.AutorizacionService.class})
 class SeguridadTest {
 
     @Autowired
@@ -127,7 +127,7 @@ class SeguridadTest {
     @Test
     void elCajeroVendePeroNoEditaProductosNiVeUsuarios() throws Exception {
         cajeroEnLaBase(true);
-        when(ventaService.registrar(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(ventaService.registrar(any(), anyBoolean())).thenAnswer(inv -> inv.getArgument(0));
 
         mvc.perform(post("/api/auth/login").with(ipNueva())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -188,7 +188,56 @@ class SeguridadTest {
         when(productoService.findAll()).thenReturn(List.of());
         when(ventaService.hoy()).thenReturn(java.time.LocalDate.of(2026, 12, 1));
         mvc.perform(get("/api/productos/all")).andExpect(status().isOk());
-        mvc.perform(get("/api/ventas")).andExpect(status().isOk());
+    }
+
+    @Test
+    void lasVentasSoloLasVeUnAdministrador() throws Exception {
+        // Si un cajero viera las ventas del día sabría cuánto efectivo "debería haber" y el cierre ciego no serviría
+        when(ventaService.hoy()).thenReturn(java.time.LocalDate.of(2026, 12, 1));
+        mvc.perform(get("/api/ventas")).andExpect(status().isUnauthorized());
+        cajeroEnLaBase(true);
+        mvc.perform(get("/api/ventas").header("Authorization", "Bearer " + token("juan", "clave-caja")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/ventas").header("Authorization", "Bearer " + token()))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void soloUnAdministradorAutorizaYLaAutorizacionNoEsUnaSesion() throws Exception {
+        cajeroEnLaBase(true);
+        // Un cajero no puede autorizar
+        mvc.perform(post("/api/auth/autorizar").with(ipNueva()).header("Authorization", "Bearer " + token("juan", "clave-caja"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"usuario\":\"juan\",\"contrasena\":\"clave-caja\"}"))
+                .andExpect(status().isForbidden());
+        // Contraseña de administrador equivocada
+        mvc.perform(post("/api/auth/autorizar").with(ipNueva()).header("Authorization", "Bearer " + token("juan", "clave-caja"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"usuario\":\"admin\",\"contrasena\":\"mala\"}"))
+                .andExpect(status().isUnauthorized());
+        // Administrador correcto
+        String respuesta = mvc.perform(post("/api/auth/autorizar").with(ipNueva())
+                        .header("Authorization", "Bearer " + token("juan", "clave-caja"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"usuario\":\"admin\",\"contrasena\":\"" + "clave-de-prueba" + "\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String autorizacion = json.readTree(respuesta).get("autorizacion").asText();
+        // La autorización no sirve para entrar como administrador
+        mvc.perform(delete("/api/productos/1").header("Authorization", "Bearer " + autorizacion))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/ventas").header("Authorization", "Bearer " + autorizacion))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void sinAutorizacionLaVentaDevuelve409ConCodigo() throws Exception {
+        when(ventaService.registrar(any(), anyBoolean()))
+                .thenThrow(new com.salazarignacio.pos.service.AutorizacionRequeridaException("Falta autorizar"));
+        mvc.perform(post("/api/ventas").header("Authorization", "Bearer " + token())
+                        .contentType(MediaType.APPLICATION_JSON).content(VENTA))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.codigo").value("AUTORIZACION_REQUERIDA"));
     }
 
     @Test
@@ -208,7 +257,7 @@ class SeguridadTest {
 
     @Test
     void conSesionSePuedeVender() throws Exception {
-        when(ventaService.registrar(any())).thenAnswer(inv -> {
+        when(ventaService.registrar(any(), anyBoolean())).thenAnswer(inv -> {
             Venta v = inv.getArgument(0);
             v.setId(10L);
             return v;
@@ -316,7 +365,7 @@ class SeguridadTest {
 
     @Test
     void venderSinCajaAbiertaDevuelve409ConCodigo() throws Exception {
-        when(ventaService.registrar(any())).thenThrow(new com.salazarignacio.pos.service.CajaCerradaException());
+        when(ventaService.registrar(any(), anyBoolean())).thenThrow(new com.salazarignacio.pos.service.CajaCerradaException());
         mvc.perform(post("/api/ventas").header("Authorization", "Bearer " + token())
                         .contentType(MediaType.APPLICATION_JSON).content(VENTA))
                 .andExpect(status().isConflict())

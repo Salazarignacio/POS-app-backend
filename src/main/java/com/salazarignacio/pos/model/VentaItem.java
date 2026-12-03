@@ -11,6 +11,8 @@ public class VentaItem {
     private String codigo;
     private String articulo;
     private Double precioUnitario;
+    // Precio de lista del producto al momento de la venta (lo pone el servidor)
+    private Double precioLista;
     private Integer cantidad;
     private Double subtotal;
 
@@ -71,5 +73,13 @@ public class VentaItem {
 
     public void setSubtotal(Double subtotal) {
         this.subtotal = subtotal;
+    }
+
+    public Double getPrecioLista() {
+        return precioLista;
+    }
+
+    public void setPrecioLista(Double precioLista) {
+        this.precioLista = precioLista;
     }
 }

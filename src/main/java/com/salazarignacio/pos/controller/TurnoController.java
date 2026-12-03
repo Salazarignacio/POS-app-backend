@@ -1,6 +1,8 @@
 package com.salazarignacio.pos.controller;
 
+import com.salazarignacio.pos.config.SecurityConfig;
 import com.salazarignacio.pos.model.CajaMovimiento;
+import com.salazarignacio.pos.service.AutorizacionRequeridaException;
 import com.salazarignacio.pos.model.Turno;
 import com.salazarignacio.pos.service.CajaCerradaException;
 import com.salazarignacio.pos.service.TurnoService;
@@ -43,6 +45,9 @@ public class TurnoController {
         } catch (CajaCerradaException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(Map.of("codigo", CajaCerradaException.CODIGO, "error", e.getMessage()));
+        } catch (AutorizacionRequeridaException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("codigo", AutorizacionRequeridaException.CODIGO, "error", e.getMessage()));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(e.getMessage());
         } catch (RuntimeException e) {
@@ -50,27 +55,36 @@ public class TurnoController {
         }
     }
 
+    /** Un cajero ve su caja "a ciegas": sin efectivo esperado, totales ni diferencia. */
+    private static Supplier<Object> paraQuien(Authentication auth, Supplier<Turno> accion) {
+        return () -> {
+            Turno t = accion.get();
+            return t == null || SecurityConfig.esAdmin(auth) ? t : t.ciego();
+        };
+    }
+
     /** La caja abierta del usuario, con su resumen. 204 si no tiene caja abierta. */
     @GetMapping("/actual")
     public ResponseEntity<?> actual(Authentication auth) {
-        return responder(HttpStatus.OK, () -> turnoService.actual(auth.getName()));
+        return responder(HttpStatus.OK, paraQuien(auth, () -> turnoService.actual(auth.getName())));
     }
 
     @PostMapping
     public ResponseEntity<?> abrir(@RequestBody MontoRequest req, Authentication auth) {
-        return responder(HttpStatus.CREATED, () -> turnoService.abrir(auth.getName(), req == null ? null : req.monto()));
+        return responder(HttpStatus.CREATED, paraQuien(auth, () -> turnoService.abrir(auth.getName(), req == null ? null : req.monto())));
     }
 
     /** Retiro o ingreso de efectivo: { "tipo": "RETIRO", "monto": 5000, "nota": "Proveedor Coca" } */
     @PostMapping("/actual/movimientos")
     public ResponseEntity<?> movimiento(@RequestBody CajaMovimiento mov, Authentication auth) {
-        return responder(HttpStatus.CREATED, () -> turnoService.registrarMovimiento(auth.getName(), mov));
+        return responder(HttpStatus.CREATED, paraQuien(auth,
+                () -> turnoService.registrarMovimiento(auth.getName(), mov, SecurityConfig.esAdmin(auth))));
     }
 
     @PostMapping("/actual/cierre")
     public ResponseEntity<?> cerrarActual(@RequestBody MontoRequest req, Authentication auth) {
-        return responder(HttpStatus.OK, () -> turnoService.cerrarActual(
-                auth.getName(), req == null ? null : req.monto(), req == null ? null : req.nota()));
+        return responder(HttpStatus.OK, paraQuien(auth, () -> turnoService.cerrarActual(
+                auth.getName(), req == null ? null : req.monto(), req == null ? null : req.nota())));
     }
 
     // ----- Solo administradores -----

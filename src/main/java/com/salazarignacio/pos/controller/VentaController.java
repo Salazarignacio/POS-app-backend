@@ -1,6 +1,8 @@
 package com.salazarignacio.pos.controller;
 
 import com.salazarignacio.pos.model.Venta;
+import com.salazarignacio.pos.config.SecurityConfig;
+import com.salazarignacio.pos.service.AutorizacionRequeridaException;
 import com.salazarignacio.pos.service.CajaCerradaException;
 import com.salazarignacio.pos.service.VentaService;
 import java.util.Map;
@@ -36,7 +38,10 @@ public class VentaController {
             if (venta != null) {
                 venta.setUsuario(auth != null ? auth.getName() : null);
             }
-            return ResponseEntity.status(HttpStatus.CREATED).body(ventaService.registrar(venta));
+            return ResponseEntity.status(HttpStatus.CREATED).body(ventaService.registrar(venta, SecurityConfig.esAdmin(auth)));
+        } catch (AutorizacionRequeridaException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("codigo", AutorizacionRequeridaException.CODIGO, "error", e.getMessage()));
         } catch (CajaCerradaException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(Map.of("codigo", CajaCerradaException.CODIGO, "error", e.getMessage()));

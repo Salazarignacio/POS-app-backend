@@ -25,6 +25,9 @@ class TurnoServiceTest {
     @Mock
     private TurnoDAO dao;
 
+    @Mock
+    private AutorizacionService autorizacionService;
+
     @InjectMocks
     private TurnoService service;
 
@@ -90,13 +93,13 @@ class TurnoServiceTest {
     @Test
     void unRetiroSinCajaAbiertaSeRechaza() throws Exception {
         when(dao.abiertoDe("juan")).thenReturn(null);
-        assertThatThrownBy(() -> service.registrarMovimiento("juan", mov("retiro", 100)))
+        assertThatThrownBy(() -> service.registrarMovimiento("juan", mov("retiro", 100), true))
                 .isInstanceOf(CajaCerradaException.class);
     }
 
     @Test
     void unMovimientoTieneQueSerRetiroOIngreso() {
-        assertThatThrownBy(() -> service.registrarMovimiento("juan", mov("PRESTAMO", 100)))
+        assertThatThrownBy(() -> service.registrarMovimiento("juan", mov("PRESTAMO", 100), true))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -109,5 +112,34 @@ class TurnoServiceTest {
         assertThatThrownBy(() -> service.cerrar(4L, 1000.0, null, "admin"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("ya estaba cerrada");
+    }
+
+    @Test
+    void unCajeroNoRetiraSinAutorizacion() throws Exception {
+        when(autorizacionService.validar(any(), any())).thenThrow(new AutorizacionRequeridaException("x"));
+        assertThatThrownBy(() -> service.registrarMovimiento("juan", mov("RETIRO", 100), false))
+                .isInstanceOf(AutorizacionRequeridaException.class);
+        verify(dao, never()).agregarMovimiento(any());
+    }
+
+    @Test
+    void unCajeroIngresaSinAutorizacion() throws Exception {
+        Turno t = new Turno();
+        t.setId(2L);
+        when(dao.abiertoDe("juan")).thenReturn(t);
+        when(dao.leer(2L)).thenReturn(t);
+        service.registrarMovimiento("juan", mov("INGRESO", 100), false);
+        verify(autorizacionService, never()).validar(any(), any());
+        verify(dao).agregarMovimiento(any());
+    }
+
+    @Test
+    void elCierreCiegoNoMuestraLoEsperado() {
+        Turno t = TurnoService.completar(turnoConMovimientos()).ciego();
+        assertThat(t.isCiego()).isTrue();
+        assertThat(t.getEfectivoEsperado()).isNull();
+        assertThat(t.getVentasPorMedio()).isNull();
+        assertThat(t.getTotalVentas()).isNull();
+        assertThat(t.getDiferencia()).isNull();
     }
 }

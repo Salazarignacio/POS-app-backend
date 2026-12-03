@@ -66,7 +66,7 @@ public class TurnoDAO {
     }
 
     /** MySQL no tiene "ADD COLUMN IF NOT EXISTS": se consulta antes. */
-    private static void agregarColumna(Statement stmt, String tabla, String columna, String definicion) throws SQLException {
+    public static void agregarColumna(Statement stmt, String tabla, String columna, String definicion) throws SQLException {
         try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM information_schema.COLUMNS"
                 + " WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '" + tabla + "' AND COLUMN_NAME = '" + columna + "'")) {
             rs.next();
@@ -172,7 +172,7 @@ public class TurnoDAO {
     }
 
     public void agregarMovimiento(CajaMovimiento m) throws SQLException {
-        String sql = "INSERT INTO caja_movimiento (turno_id, fecha, tipo, monto, nota, usuario) VALUES (?, ?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO caja_movimiento (turno_id, fecha, tipo, monto, nota, usuario, autorizado_por) VALUES (?, ?, ?, ?, ?, ?, ?)";
         try (Connection conn = dataSource.getConnection();
                 PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             stmt.setLong(1, m.getTurnoId());
@@ -181,6 +181,7 @@ public class TurnoDAO {
             stmt.setDouble(4, m.getMonto());
             stmt.setString(5, m.getNota());
             stmt.setString(6, m.getUsuario());
+            stmt.setString(7, m.getAutorizadoPor());
             stmt.executeUpdate();
             try (ResultSet rs = stmt.getGeneratedKeys()) {
                 if (rs.next()) {
@@ -229,8 +230,18 @@ public class TurnoDAO {
                     m.setMonto(rs.getDouble("monto"));
                     m.setNota(rs.getString("nota"));
                     m.setUsuario(rs.getString("usuario"));
+                    m.setAutorizadoPor(rs.getString("autorizado_por"));
                     t.getMovimientos().add(m);
                 }
+            }
+        }
+        t.setAnulaciones(AnulacionDAO.leerDeTurno(conn, t.getId()));
+        try (PreparedStatement stmt = conn.prepareStatement(
+                "SELECT COUNT(*) FROM venta WHERE turno_id = ? AND autorizado_por IS NOT NULL")) {
+            stmt.setLong(1, t.getId());
+            try (ResultSet rs = stmt.executeQuery()) {
+                rs.next();
+                t.setVentasAutorizadas(rs.getInt(1));
             }
         }
     }

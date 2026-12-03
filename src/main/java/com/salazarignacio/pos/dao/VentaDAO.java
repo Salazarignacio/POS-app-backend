@@ -1,5 +1,6 @@
 package com.salazarignacio.pos.dao;
 
+import com.salazarignacio.pos.model.Anulacion;
 import com.salazarignacio.pos.model.Movimiento;
 import com.salazarignacio.pos.model.Venta;
 import com.salazarignacio.pos.model.VentaItem;
@@ -74,8 +75,8 @@ public class VentaDAO {
      * todo en una sola transacción: si algo falla no queda nada a medias.
      */
     public void crear(Venta venta) throws SQLException {
-        String sqlVenta = "INSERT INTO venta (fecha, subtotal, descuento, total, cantidad_articulos, cliente_id, usuario, medio_pago, turno_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
-        String sqlItem = "INSERT INTO venta_item (venta_id, producto_id, codigo, articulo, precio_unitario, cantidad, subtotal) VALUES (?, ?, ?, ?, ?, ?, ?)";
+        String sqlVenta = "INSERT INTO venta (fecha, subtotal, descuento, total, cantidad_articulos, cliente_id, usuario, medio_pago, turno_id, autorizado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        String sqlItem = "INSERT INTO venta_item (venta_id, producto_id, codigo, articulo, precio_unitario, cantidad, subtotal, precio_lista) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
         // El stock baja hasta 0 como mínimo: la base no admite negativos y una venta
         // nunca debe rechazarse porque el stock cargado no esté al día.
         String sqlStock = "UPDATE producto SET stock = GREATEST(stock - ?, 0) WHERE id = ?";
@@ -101,6 +102,7 @@ public class VentaDAO {
                     } else {
                         stmt.setNull(9, Types.BIGINT);
                     }
+                    stmt.setString(10, venta.getAutorizadoPor());
                     stmt.executeUpdate();
                     try (ResultSet rs = stmt.getGeneratedKeys()) {
                         if (!rs.next()) {
@@ -124,6 +126,11 @@ public class VentaDAO {
                         stmtItem.setDouble(5, item.getPrecioUnitario());
                         stmtItem.setInt(6, item.getCantidad());
                         stmtItem.setDouble(7, item.getSubtotal());
+                        if (item.getPrecioLista() != null) {
+                            stmtItem.setDouble(8, item.getPrecioLista());
+                        } else {
+                            stmtItem.setNull(8, Types.DOUBLE);
+                        }
                         stmtItem.executeUpdate();
                         try (ResultSet rs = stmtItem.getGeneratedKeys()) {
                             if (rs.next()) {
@@ -137,6 +144,11 @@ public class VentaDAO {
                             stmtStock.executeUpdate();
                         }
                     }
+                }
+                // Lo que estuvo en el carrito y no se cobró queda registrado con la venta
+                for (Anulacion a : venta.getAnulaciones()) {
+                    a.setVentaId(venta.getId());
+                    AnulacionDAO.insertar(conn, a);
                 }
                 // Venta fiada: se anota la deuda en la cuenta del cliente, en la misma transacción
                 if (venta.getClienteId() != null) {
@@ -184,6 +196,7 @@ public class VentaDAO {
                         v.setClienteNombre(rs.getString("cliente_nombre"));
                         v.setUsuario(rs.getString("usuario"));
                         v.setMedioPago(rs.getString("medio_pago"));
+                        v.setAutorizadoPor(rs.getString("autorizado_por"));
                         long turnoId = rs.getLong("turno_id");
                         v.setTurnoId(rs.wasNull() ? null : turnoId);
                         porId.put(v.getId(), v);
@@ -207,6 +220,8 @@ public class VentaDAO {
                         it.setPrecioUnitario(rs.getDouble("precio_unitario"));
                         it.setCantidad(rs.getInt("cantidad"));
                         it.setSubtotal(rs.getDouble("subtotal"));
+                        double lista = rs.getDouble("precio_lista");
+                        it.setPrecioLista(rs.wasNull() ? null : lista);
                         Venta v = porId.get(rs.getLong("venta_id"));
                         if (v != null) {
                             v.getItems().add(it);
@@ -216,5 +231,27 @@ public class VentaDAO {
             }
         }
         return new ArrayList<>(porId.values());
+    }
+
+    /** Precio de lista actual de cada producto (por id). Los que no existen no aparecen. */
+    public Map<Long, Double> preciosDeLista(java.util.Collection<Long> ids) throws SQLException {
+        Map<Long, Double> precios = new java.util.HashMap<>();
+        if (ids.isEmpty()) {
+            return precios;
+        }
+        String marcas = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
+        try (Connection conn = dataSource.getConnection();
+                PreparedStatement stmt = conn.prepareStatement("SELECT id, precio FROM producto WHERE id IN (" + marcas + ")")) {
+            int i = 1;
+            for (Long id : ids) {
+                stmt.setLong(i++, id);
+            }
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    precios.put(rs.getLong("id"), rs.getDouble("precio"));
+                }
+            }
+        }
+        return precios;
     }
 }

@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS venta (
     usuario VARCHAR(100) NULL,
     medio_pago VARCHAR(20) NULL,
     turno_id BIGINT NULL,
+    autorizado_por VARCHAR(100) NULL,
     INDEX idx_venta_fecha (fecha),
     INDEX idx_venta_cliente (cliente_id),
     INDEX idx_venta_turno (turno_id)
@@ -40,6 +41,7 @@ CREATE TABLE IF NOT EXISTS venta_item (
     precio_unitario DOUBLE NOT NULL,
     cantidad INT NOT NULL,
     subtotal DOUBLE NOT NULL,
+    precio_lista DOUBLE NULL,
     INDEX idx_venta_item_producto (producto_id),
     FOREIGN KEY (venta_id) REFERENCES venta(id) ON DELETE CASCADE
 );
@@ -100,6 +102,26 @@ CREATE TABLE IF NOT EXISTS caja_movimiento (
     monto DOUBLE NOT NULL,
     nota VARCHAR(200),
     usuario VARCHAR(100),
+    autorizado_por VARCHAR(100) NULL,
     INDEX idx_caja_mov_turno (turno_id),
     FOREIGN KEY (turno_id) REFERENCES turno(id) ON DELETE CASCADE
+);
+
+-- Lo que estuvo en el carrito y no se cobró: productos sacados antes de cobrar o carritos cancelados
+
+CREATE TABLE IF NOT EXISTS anulacion (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    fecha DATETIME NOT NULL,
+    usuario VARCHAR(100),
+    turno_id BIGINT NULL,
+    venta_id BIGINT NULL,
+    tipo VARCHAR(10) NOT NULL,
+    producto_id BIGINT NULL,
+    codigo VARCHAR(100),
+    articulo VARCHAR(100) NOT NULL,
+    cantidad INT NOT NULL,
+    precio_unitario DOUBLE NOT NULL,
+    monto DOUBLE NOT NULL,
+    INDEX idx_anulacion_turno (turno_id),
+    INDEX idx_anulacion_fecha (fecha)
 );

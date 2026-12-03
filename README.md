@@ -90,6 +90,14 @@ Se definen en `src/main/resources/application.properties` con la sintaxis `${VAR
 * Al cerrar (`POST /api/turnos/actual/cierre` con el efectivo contado) el sistema calcula el **efectivo esperado** = inicial + ventas en efectivo + cobros de fiado en efectivo + ingresos − retiros, y la **diferencia** con lo contado.
 * Un administrador ve todas las cajas (`GET /api/turnos?desde=&hasta=`) y puede cerrar la de otro usuario (`POST /api/turnos/{id}/cierre`).
 
+### Controles contra robos en la caja
+
+* **Cierre ciego**: un cajero ve su caja sin el efectivo esperado, los totales de venta ni la diferencia. Cuenta el cajón sin saber cuánto "debería" haber; la diferencia la ve el administrador.
+* **Las ventas son privadas**: `GET /api/ventas` es solo para administradores (si no, un cajero sabría cuánto vendió en efectivo). `VENTAS_PUBLICAS=true` las deja abiertas, por ejemplo para una demo.
+* **Autorización de un administrador** para que un cajero cobre por debajo del precio de lista, aplique un descuento, venda algo que no está en el catálogo o retire efectivo. El administrador escribe su usuario y contraseña en la caja (`POST /api/auth/autorizar`) y recibe una autorización que vence en 10 minutos, que se manda con la venta o el retiro. Sin ella la API responde **409** con `{"codigo":"AUTORIZACION_REQUERIDA"}`. La autorización no sirve como sesión.
+* Cada renglón de venta guarda el **precio de lista**, y la venta o el retiro, **quién autorizó**.
+* **Anulaciones**: lo que estuvo en el carrito y no se cobró queda registrado a nombre del cajero: productos sacados o cantidades bajadas (se mandan con la venta) y carritos cancelados (`POST /api/anulaciones`). El resumen de cada caja muestra cuántas hubo y por cuánto.
+
 ### Seguridad e IA
 
 | Variable | Descripción | Valor por defecto |
@@ -98,6 +106,7 @@ Se definen en `src/main/resources/application.properties` con la sintaxis `${VAR
 | `ADMIN_PASSWORD` | Su contraseña | *(vacía: se genera una al azar y se muestra una vez en el log)* |
 | `JWT_SECRET` | Clave para firmar los tokens (mínimo 32 caracteres) | *(vacía: se genera al arrancar y los tokens vencen al reiniciar)* |
 | `TOKEN_HOURS` | Duración de la sesión, en horas | `12` |
+| `VENTAS_PUBLICAS` | `true` deja ver las ventas sin sesión (demo) | `false` |
 | `CORS_ORIGINS` | Orígenes que pueden llamar a la API (separados por coma, admite `*`) | `http://localhost:*,https://*.vercel.app` |
 | `GROQ_API_KEY` | Key de Groq para el asistente y la carga con IA | *(vacía: la IA responde 503)* |
 | `GEMINI_API_KEY` | Key de Gemini, solo para leer PDF | *(vacía: leer PDF responde 503)* |

@@ -25,9 +25,11 @@ public class TurnoService {
     private static final ZoneId ZONA = ZoneId.of("America/Argentina/Buenos_Aires");
 
     private final TurnoDAO dao;
+    private final AutorizacionService autorizacionService;
 
-    public TurnoService(TurnoDAO dao) {
+    public TurnoService(TurnoDAO dao, AutorizacionService autorizacionService) {
         this.dao = dao;
+        this.autorizacionService = autorizacionService;
     }
 
     /** Turno abierto del usuario con su resumen, o null si no tiene la caja abierta. */
@@ -59,14 +61,23 @@ public class TurnoService {
         }
     }
 
-    /** Retiro o ingreso de efectivo en el turno abierto del usuario. */
-    public Turno registrarMovimiento(String usuario, CajaMovimiento datos) {
+    /**
+     * Retiro o ingreso de efectivo en el turno abierto del usuario.
+     * Un cajero necesita la autorización de un administrador para retirar (si no, un retiro inventado
+     * taparía la plata que falta). Ingresar efectivo no necesita autorización.
+     */
+    public Turno registrarMovimiento(String usuario, CajaMovimiento datos, boolean esAdmin) {
         if (datos == null || datos.getMonto() == null || datos.getMonto() <= 0) {
             throw new IllegalArgumentException("El monto tiene que ser mayor a cero");
         }
         String tipo = datos.getTipo() == null ? "" : datos.getTipo().trim().toUpperCase();
         if (!tipo.equals(CajaMovimiento.RETIRO) && !tipo.equals(CajaMovimiento.INGRESO)) {
             throw new IllegalArgumentException("El movimiento tiene que ser RETIRO o INGRESO");
+        }
+        String autorizadoPor = null;
+        if (tipo.equals(CajaMovimiento.RETIRO) && !esAdmin) {
+            autorizadoPor = autorizacionService.validar(datos.getAutorizacion(),
+                    "Un administrador tiene que autorizar el retiro de efectivo.");
         }
         try {
             Turno t = dao.abiertoDe(usuario);
@@ -80,6 +91,7 @@ public class TurnoService {
             m.setMonto(redondear(datos.getMonto()));
             m.setNota(recortar(datos.getNota()));
             m.setUsuario(usuario);
+            m.setAutorizadoPor(autorizadoPor);
             dao.agregarMovimiento(m);
             return completar(dao.leer(t.getId()));
         } catch (SQLException e) {
@@ -177,6 +189,13 @@ public class TurnoService {
         t.setRetiros(redondear(retiros));
         t.setEfectivoEsperado(redondear(esperado));
         t.setDiferencia(t.getMontoContado() == null ? null : redondear(t.getMontoContado() - esperado));
+
+        double anulado = 0;
+        for (var a : t.getAnulaciones()) {
+            anulado += a.getMonto();
+        }
+        t.setCantidadAnulaciones(t.getAnulaciones().size());
+        t.setMontoAnulado(redondear(anulado));
         return t;
     }
 

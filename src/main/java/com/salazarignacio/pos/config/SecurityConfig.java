@@ -37,7 +37,9 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import com.salazarignacio.pos.dao.UsuarioDAO;
 import com.salazarignacio.pos.model.Usuario;
+import com.salazarignacio.pos.service.AutorizacionService;
 import com.salazarignacio.pos.service.UsuarioService;
+import org.springframework.security.core.Authentication;
 
 /**
  * La API funciona como demo pública de solo lectura:
@@ -57,8 +59,16 @@ public class SecurityConfig {
     private static final String ADMIN = Usuario.ADMIN;
     private static final String CAJERO = Usuario.CAJERO;
 
+    /** ¿El usuario del pedido es administrador? (según el rol actual, leído de la base en cada pedido) */
+    public static boolean esAdmin(Authentication auth) {
+        return auth != null && auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_" + ADMIN));
+    }
+
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http, UsuarioService usuarioService) throws Exception {
+    public SecurityFilterChain filterChain(HttpSecurity http, UsuarioService usuarioService,
+            @Value("${app.ventas-publicas:false}") boolean ventasPublicas) throws Exception {
+        // Ventas y cajas son privadas: si un cajero pudiera ver las ventas del día, sabría cuánto efectivo
+        // "debería haber" y el cierre ciego no serviría. VENTAS_PUBLICAS=true las deja abiertas (demo).
         http
                 .cors(cors -> {})
                 // Sin cookies ni sesión: el token viaja en el header Authorization, así que CSRF no aplica
@@ -69,6 +79,8 @@ public class SecurityConfig {
                         // Spring manda los errores a /error: si no se permite, cualquier error llega como 401
                         .requestMatchers("/error").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                        // Un administrador autoriza en la caja (con su usuario y contraseña) algo que pide un cajero
+                        .requestMatchers(HttpMethod.POST, "/api/auth/autorizar").hasAnyRole(ADMIN, CAJERO)
                         .requestMatchers(HttpMethod.POST, "/api/ia/**").permitAll() // con límite de uso, ver IaService
                         // Los usuarios solo los ve y los maneja un administrador (va antes del GET público)
                         .requestMatchers("/api/usuarios/**").hasRole(ADMIN)
@@ -76,15 +88,21 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/turnos/actual").hasAnyRole(ADMIN, CAJERO)
                         .requestMatchers(HttpMethod.POST, "/api/turnos", "/api/turnos/actual/**").hasAnyRole(ADMIN, CAJERO)
                         .requestMatchers("/api/turnos/**").hasRole(ADMIN)
+                        .requestMatchers(HttpMethod.GET, "/api/ventas/**")
+                        .access((quien, ctx) -> new org.springframework.security.authorization.AuthorizationDecision(
+                                ventasPublicas || esAdmin(quien.get())))
                         .requestMatchers(HttpMethod.GET, "/api/**").permitAll()
+                        // Productos que se sacaron del carrito o carritos cancelados: los registra la caja
+                        .requestMatchers(HttpMethod.POST, "/api/anulaciones").hasAnyRole(ADMIN, CAJERO)
                         // Lo que hace un cajero en la caja: vender, fiar (creando el cliente si no existe) y cobrar fiado
                         .requestMatchers(HttpMethod.POST, "/api/ventas").hasAnyRole(ADMIN, CAJERO)
                         .requestMatchers(HttpMethod.POST, "/api/clientes").hasAnyRole(ADMIN, CAJERO)
                         .requestMatchers(HttpMethod.POST, "/api/clientes/*/pagos").hasAnyRole(ADMIN, CAJERO)
                         .anyRequest().hasRole(ADMIN))
                 .oauth2ResourceServer(o -> o.jwt(jwt -> jwt.jwtAuthenticationConverter(token -> {
-                    // Sin rol (usuario desactivado o borrado) el token sigue siendo válido pero no habilita nada
-                    String rol = usuarioService.rolActual(token.getSubject());
+                    // Sin rol (usuario desactivado o borrado) el token sigue siendo válido pero no habilita nada.
+                    // Una autorización de administrador no es una sesión: tampoco habilita nada.
+                    String rol = AutorizacionService.esAutorizacion(token) ? null : usuarioService.rolActual(token.getSubject());
                     List<SimpleGrantedAuthority> permisos = rol == null
                             ? List.of()
                             : List.of(new SimpleGrantedAuthority("ROLE_" + rol));

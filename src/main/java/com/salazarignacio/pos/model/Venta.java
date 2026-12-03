@@ -21,6 +21,13 @@ public class Venta {
     private String medioPago;
     // Turno de caja en el que se cobró (lo pone el servidor)
     private Long turnoId;
+    // Autorización de un administrador para precios rebajados o descuento (la manda la app, no se devuelve)
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+    private String autorizacion;
+    // Administrador que autorizó (lo pone el servidor)
+    private String autorizadoPor;
+    // Productos que estuvieron en el carrito y no se cobraron (los manda la app al cobrar)
+    private List<Anulacion> anulaciones = new ArrayList<>();
     private List<VentaItem> items = new ArrayList<>();
 
     public Venta() {
@@ -120,5 +127,29 @@ public class Venta {
 
     public void setItems(List<VentaItem> items) {
         this.items = items;
+    }
+
+    public String getAutorizacion() {
+        return autorizacion;
+    }
+
+    public void setAutorizacion(String autorizacion) {
+        this.autorizacion = autorizacion;
+    }
+
+    public String getAutorizadoPor() {
+        return autorizadoPor;
+    }
+
+    public void setAutorizadoPor(String autorizadoPor) {
+        this.autorizadoPor = autorizadoPor;
+    }
+
+    public List<Anulacion> getAnulaciones() {
+        return anulaciones;
+    }
+
+    public void setAnulaciones(List<Anulacion> anulaciones) {
+        this.anulaciones = anulaciones;
     }
 }
