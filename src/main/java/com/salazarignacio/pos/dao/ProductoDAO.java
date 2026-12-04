@@ -18,12 +18,31 @@ public class ProductoDAO implements GenericDAO<Producto> {
     @Autowired
     private DataSource dataSource;
 
+    /** Una fila de producto (con el nombre del proveedor del LEFT JOIN). */
+    private static Producto mapear(ResultSet rs) throws SQLException {
+        Producto prod = new Producto(
+                rs.getString("articulo"),
+                rs.getString("categoria"),
+                rs.getDouble("precio"),
+                rs.getDouble("stock"),
+                rs.getString("codigo")
+        );
+        prod.setId(rs.getLong("id"));
+        prod.setPorPeso(rs.getBoolean("por_peso"));
+        long provId = rs.getLong("proveedor_id");
+        if (!rs.wasNull()) {
+            prod.setProveedorId(provId);
+            prod.setProveedorNombre(rs.getString("proveedor_nombre"));
+        }
+        return prod;
+    }
+
     @Override
     public void crear(Producto entity) throws Exception {
         if (entity == null) {
             throw new IllegalArgumentException("El producto no puede ser null");
         }
-        String sql = "INSERT INTO producto (articulo, categoria, precio, stock, codigo, proveedor_id) VALUES (?,?,?,?,?,?)";
+        String sql = "INSERT INTO producto (articulo, categoria, precio, stock, codigo, proveedor_id, por_peso) VALUES (?,?,?,?,?,?,?)";
 
         try (Connection conn = dataSource.getConnection(); PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             stmt.setString(1, entity.getArticulo());
@@ -35,11 +54,7 @@ public class ProductoDAO implements GenericDAO<Producto> {
                 stmt.setDouble(3, 0.0);
             }
             
-            if (entity.getStock() != null) {
-                stmt.setInt(4, entity.getStock());
-            } else {
-                stmt.setInt(4, 0);
-            }
+            stmt.setDouble(4, entity.getStock() != null ? entity.getStock() : 0.0);
             
             stmt.setString(5, entity.getCodigo());
 
@@ -48,6 +63,7 @@ public class ProductoDAO implements GenericDAO<Producto> {
             } else {
                 stmt.setNull(6, java.sql.Types.BIGINT);
             }
+            stmt.setBoolean(7, entity.esPorPeso());
 
             int filasAfectadas = stmt.executeUpdate();
 
@@ -80,21 +96,7 @@ public class ProductoDAO implements GenericDAO<Producto> {
 
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
-                    Producto prod = new Producto(
-                            rs.getString("articulo"),
-                            rs.getString("categoria"),
-                            rs.getDouble("precio"),
-                            rs.getInt("stock"),
-                            rs.getString("codigo")
-                    );
-
-                    prod.setId(rs.getLong("id"));
-                    
-                    long provId = rs.getLong("proveedor_id");
-                    if (!rs.wasNull()) {
-                        prod.setProveedorId(provId);
-                        prod.setProveedorNombre(rs.getString("proveedor_nombre"));
-                    }
+                    Producto prod = mapear(rs);
                     
                     return prod;
                 } else {
@@ -111,20 +113,7 @@ public class ProductoDAO implements GenericDAO<Producto> {
         try (Connection conn = dataSource.getConnection(); PreparedStatement stmt = conn.prepareStatement(sql); ResultSet rs = stmt.executeQuery()) {
 
             while (rs.next()) {
-                Producto prod = new Producto(
-                        rs.getString("articulo"),
-                        rs.getString("categoria"),
-                        rs.getDouble("precio"),
-                        rs.getInt("stock"),
-                        rs.getString("codigo")
-                );
-                prod.setId(rs.getLong("id"));
-                
-                long provId = rs.getLong("proveedor_id");
-                if (!rs.wasNull()) {
-                    prod.setProveedorId(provId);
-                    prod.setProveedorNombre(rs.getString("proveedor_nombre"));
-                }
+                Producto prod = mapear(rs);
                 
                 productos.add(prod);
             }
@@ -159,7 +148,7 @@ public class ProductoDAO implements GenericDAO<Producto> {
         }
 
         String sql = "UPDATE producto SET articulo = ?, categoria = ?, "
-                + "precio = ?, stock = ?, codigo = ?, proveedor_id = ? "
+                + "precio = ?, stock = ?, codigo = ?, proveedor_id = ?, por_peso = COALESCE(?, por_peso) "
                 + "WHERE id = ?";
 
         try (Connection conn = dataSource.getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -174,9 +163,9 @@ public class ProductoDAO implements GenericDAO<Producto> {
             }
 
             if (entity.getStock() != null) {
-                stmt.setInt(4, entity.getStock());
+                stmt.setDouble(4, entity.getStock());
             } else {
-                stmt.setNull(4, java.sql.Types.INTEGER);
+                stmt.setNull(4, java.sql.Types.DECIMAL);
             }
             
             stmt.setString(5, entity.getCodigo());
@@ -187,7 +176,12 @@ public class ProductoDAO implements GenericDAO<Producto> {
                 stmt.setNull(6, java.sql.Types.BIGINT);
             }
             
-            stmt.setLong(7, id);
+            if (entity.getPorPeso() != null) {
+                stmt.setBoolean(7, entity.getPorPeso());
+            } else {
+                stmt.setNull(7, java.sql.Types.BOOLEAN);
+            }
+            stmt.setLong(8, id);
 
             int filasAfectadas = stmt.executeUpdate();
 
@@ -245,21 +239,7 @@ public class ProductoDAO implements GenericDAO<Producto> {
 
             try (ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) {
-                    Producto prod = new Producto(
-                            rs.getString("articulo"),
-                            rs.getString("categoria"),
-                            rs.getDouble("precio"),
-                            rs.getInt("stock"),
-                            rs.getString("codigo")
-                    );
-
-                    prod.setId(rs.getLong("id"));
-                    
-                    long provId = rs.getLong("proveedor_id");
-                    if (!rs.wasNull()) {
-                        prod.setProveedorId(provId);
-                        prod.setProveedorNombre(rs.getString("proveedor_nombre"));
-                    }
+                    Producto prod = mapear(rs);
                     
                     productos.add(prod);
                 }
@@ -310,20 +290,7 @@ public class ProductoDAO implements GenericDAO<Producto> {
             
             try (ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) {
-                    Producto prod = new Producto(
-                            rs.getString("articulo"),
-                            rs.getString("categoria"),
-                            rs.getDouble("precio"),
-                            rs.getInt("stock"),
-                            rs.getString("codigo")
-                    );
-                    prod.setId(rs.getLong("id"));
-                    
-                    long provId = rs.getLong("proveedor_id");
-                    if (!rs.wasNull()) {
-                        prod.setProveedorId(provId);
-                        prod.setProveedorNombre(rs.getString("proveedor_nombre"));
-                    }
+                    Producto prod = mapear(rs);
                     
                     productos.add(prod);
                 }

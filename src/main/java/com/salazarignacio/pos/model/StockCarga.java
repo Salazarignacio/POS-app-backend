@@ -12,7 +12,7 @@ public class StockCarga {
 
     public static class Renglon {
         private Long productoId;
-        private Integer cantidad;
+        private Double cantidad;
 
         public Long getProductoId() {
             return productoId;
@@ -22,11 +22,11 @@ public class StockCarga {
             this.productoId = productoId;
         }
 
-        public Integer getCantidad() {
+        public Double getCantidad() {
             return cantidad;
         }
 
-        public void setCantidad(Integer cantidad) {
+        public void setCantidad(Double cantidad) {
             this.cantidad = cantidad;
         }
     }

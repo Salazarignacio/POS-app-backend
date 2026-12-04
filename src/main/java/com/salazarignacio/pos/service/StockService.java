@@ -68,12 +68,12 @@ public class StockService {
         if (carga.getItems().size() > MAX_RENGLONES) {
             throw new IllegalArgumentException("Son demasiados productos juntos (máximo " + MAX_RENGLONES + ")");
         }
-        Map<Long, Integer> juntos = new LinkedHashMap<>();
+        Map<Long, Double> juntos = new LinkedHashMap<>();
         for (StockCarga.Renglon r : carga.getItems()) {
             if (r == null || r.getProductoId() == null) {
                 throw new IllegalArgumentException("Hay un renglón sin producto");
             }
-            Integer n = r.getCantidad();
+            Double n = r.getCantidad();
             if (n == null || n < 0 || (mayorACero && n == 0)) {
                 throw new IllegalArgumentException("Indicá cuánto " + verbo + " de cada producto"
                         + (mayorACero ? " (más de 0)" : " (0 o más)"));
@@ -81,7 +81,9 @@ public class StockService {
             if (n > 1_000_000) {
                 throw new IllegalArgumentException("La cantidad es demasiado grande");
             }
-            juntos.merge(r.getProductoId(), n, Integer::sum);
+            // Kilos hasta el gramo, para los productos por peso
+            juntos.merge(r.getProductoId(), Math.round(n * 1000.0) / 1000.0,
+                    (a, b) -> Math.round((a + b) * 1000.0) / 1000.0);
         }
         StockCarga limpia = new StockCarga();
         limpia.setNota(carga.getNota());

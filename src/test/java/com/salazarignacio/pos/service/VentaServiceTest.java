@@ -58,7 +58,7 @@ class VentaServiceTest {
     @InjectMocks
     private VentaService ventaService;
 
-    private static VentaItem item(String articulo, double precio, int cantidad) {
+    private static VentaItem item(String articulo, double precio, double cantidad) {
         VentaItem it = new VentaItem();
         it.setArticulo(articulo);
         it.setPrecioUnitario(precio);
@@ -285,7 +285,7 @@ class VentaServiceTest {
         Venta v = venta(delCatalogo(1L, "Pan", 1000));
         com.salazarignacio.pos.model.Anulacion ok = new com.salazarignacio.pos.model.Anulacion();
         ok.setArticulo("Coca 2L");
-        ok.setCantidad(2);
+        ok.setCantidad(2.0);
         ok.setPrecioUnitario(3000.0);
         ok.setUsuario("otro"); // se ignora: vale el de la venta
         com.salazarignacio.pos.model.Anulacion mala = new com.salazarignacio.pos.model.Anulacion();
@@ -349,5 +349,74 @@ class VentaServiceTest {
         when(clienteDAO.leer(3L)).thenReturn(clienteCon(4500.0, 5000.0));
         ventaService.registrar(fiadaPorCajero(1000), true);
         verify(autorizacionService, never()).validar(any(), any());
+    }
+
+    // ----- Productos por peso -----
+
+    private static VentaItem pesado(long id, String articulo, double precioKilo, double kilos) {
+        VentaItem it = item(articulo, precioKilo, kilos);
+        it.setProductoId(id);
+        return it;
+    }
+
+    @Test
+    void unProductoPorPesoSeCobraPorKiloSinAutorizacion() throws Exception {
+        // Queso a $10.000 el kilo: el cajero solo carga el peso
+        when(ventaDAO.preciosDeLista(any())).thenReturn(java.util.Map.of(7L, 10000.0, 1L, 1000.0));
+        when(ventaDAO.productosPorPeso(any())).thenReturn(java.util.Set.of(7L));
+
+        Venta v = ventaService.registrar(venta(pesado(7L, "Queso cremoso", 10000, 0.35), delCatalogo(1L, "Pan", 1000)), false);
+
+        VentaItem queso = v.getItems().get(0);
+        assertThat(queso.getPorPeso()).isTrue();
+        assertThat(queso.getCantidad()).isEqualTo(0.35);
+        assertThat(queso.getSubtotal()).isEqualTo(3500.0);
+        assertThat(v.getItems().get(1).getPorPeso()).isFalse();
+        assertThat(v.getTotal()).isEqualTo(4500.0);
+        // Un producto pesado cuenta como un artículo
+        assertThat(v.getCantidadArticulos()).isEqualTo(2);
+        verify(autorizacionService, never()).validar(any(), any());
+    }
+
+    @Test
+    void elPesoSeRedondeaAlGramo() throws Exception {
+        when(ventaDAO.preciosDeLista(any())).thenReturn(java.util.Map.of(7L, 10000.0));
+        when(ventaDAO.productosPorPeso(any())).thenReturn(java.util.Set.of(7L));
+
+        Venta v = ventaService.registrar(venta(pesado(7L, "Queso", 10000, 0.12345)), false);
+
+        assertThat(v.getItems().get(0).getCantidad()).isEqualTo(0.123);
+        assertThat(v.getTotal()).isEqualTo(1230.0);
+    }
+
+    @Test
+    void bajarElPrecioPorKiloSigueNecesitandoAutorizacion() throws Exception {
+        when(ventaDAO.preciosDeLista(any())).thenReturn(java.util.Map.of(7L, 10000.0));
+        when(ventaDAO.productosPorPeso(any())).thenReturn(java.util.Set.of(7L));
+        when(autorizacionService.validar(any(), any())).thenThrow(new AutorizacionRequeridaException("hace falta"));
+
+        assertThatThrownBy(() -> ventaService.registrar(venta(pesado(7L, "Queso", 8000, 0.5)), false))
+                .isInstanceOf(AutorizacionRequeridaException.class);
+    }
+
+    @Test
+    void unProductoPorUnidadNoAdmiteCantidadesConComa() throws Exception {
+        VentaItem pan = delCatalogo(1L, "Coca 2L", 1000);
+        pan.setCantidad(0.5);
+
+        assertThatThrownBy(() -> ventaService.registrar(venta(pan), false))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("entero");
+    }
+
+    @Test
+    void laAppNoPuedeMarcarComoPesadoUnProductoQueNoLoEs() throws Exception {
+        // Aunque el navegador mande porPeso=true, manda el catálogo
+        VentaItem pan = delCatalogo(1L, "Pan", 1000);
+        pan.setPorPeso(true);
+        pan.setCantidad(0.5);
+
+        assertThatThrownBy(() -> ventaService.registrar(venta(pan), false))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

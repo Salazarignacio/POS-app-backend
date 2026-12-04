@@ -32,7 +32,7 @@ public class ProductoService implements GenericService<Producto> {
         save(entity);
         StockMovimiento m = movimiento(entity, StockMovimiento.ALTA, usuario);
         m.setCantidad(entity.getStock());
-        m.setStockAntes(0);
+        m.setStockAntes(0.0);
         m.setStockDespues(entity.getStock());
         m.setPrecioDespues(entity.getPrecio());
         registrar(m);
@@ -49,9 +49,9 @@ public class ProductoService implements GenericService<Producto> {
             return;
         }
         StockMovimiento m = movimiento(despues, StockMovimiento.EDICION, usuario);
-        int stockAntes = antes.getStock() == null ? 0 : antes.getStock();
-        int stockDespues = despues.getStock() == null ? 0 : despues.getStock();
-        m.setCantidad(stockDespues - stockAntes);
+        double stockAntes = antes.getStock() == null ? 0 : antes.getStock();
+        double stockDespues = despues.getStock() == null ? 0 : despues.getStock();
+        m.setCantidad(Math.round((stockDespues - stockAntes) * 1000.0) / 1000.0);
         m.setStockAntes(stockAntes);
         m.setStockDespues(stockDespues);
         if (cambioPrecio) {
@@ -66,10 +66,10 @@ public class ProductoService implements GenericService<Producto> {
         Producto antes = findById(id);
         delete(id);
         StockMovimiento m = movimiento(antes, StockMovimiento.BAJA, usuario);
-        int stock = antes.getStock() == null ? 0 : antes.getStock();
+        double stock = antes.getStock() == null ? 0 : antes.getStock();
         m.setCantidad(-stock);
         m.setStockAntes(stock);
-        m.setStockDespues(0);
+        m.setStockDespues(0.0);
         m.setPrecioAntes(antes.getPrecio());
         registrar(m);
     }
@@ -116,7 +116,7 @@ public class ProductoService implements GenericService<Producto> {
             entity.setPrecio(0.0);
         }
         if (entity.getStock() == null) {
-            entity.setStock(0);
+            entity.setStock(0.0);
         }
 
         System.out.println("Intentando guardar producto: " + entity);
@@ -124,12 +124,20 @@ public class ProductoService implements GenericService<Producto> {
         if (entity.getPrecio() < 0) {
             throw new IllegalArgumentException("El precio no puede ser negativo");
         }
+        redondearStock(entity);
 
         try {
             prodDAO.crear(entity);
         } catch (SQLException e) {
             System.err.println("Error SQL al crear producto: " + e.getMessage());
             throw new RuntimeException("No se pudo crear el producto", e);
+        }
+    }
+
+    /** El stock admite kilos con hasta 3 decimales (productos por peso): se redondea al gramo. */
+    private static void redondearStock(Producto entity) {
+        if (entity.getStock() != null) {
+            entity.setStock(Math.round(entity.getStock() * 1000.0) / 1000.0);
         }
     }
 
@@ -160,6 +168,7 @@ public class ProductoService implements GenericService<Producto> {
         if (entity == null) {
             throw new IllegalArgumentException("El producto no puede ser null");
         }
+        redondearStock(entity);
 
         try {
             prodDAO.actualizar(id, entity);

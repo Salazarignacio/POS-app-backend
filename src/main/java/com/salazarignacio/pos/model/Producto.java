@@ -7,7 +7,9 @@ public class Producto {
     private String articulo;
     private String categoria;
     private Double precio;
-    private Integer stock;
+    private Double stock;
+    // Se vende por kilo: el precio es por kilo, y la cantidad y el stock van en kilos (con decimales)
+    private Boolean porPeso;
     private Double porcentaje;
     private Long proveedorId;
     private String proveedorNombre;
@@ -15,7 +17,7 @@ public class Producto {
     public Producto() {
     }
 
-    public Producto(String articulo, String categoria, Double precio, Integer stock, String codigo) {
+    public Producto(String articulo, String categoria, Double precio, Double stock, String codigo) {
         this.codigo = codigo;
         this.articulo = articulo;
         this.categoria = categoria;
@@ -24,7 +26,7 @@ public class Producto {
         this.porcentaje = null;
     }
 
-    public Producto(String articulo, String categoria, double precio, Integer stock, String codigo, Double porcentaje) {
+    public Producto(String articulo, String categoria, double precio, Double stock, String codigo, Double porcentaje) {
         this.codigo = codigo;
         this.articulo = articulo;
         this.categoria = categoria;
@@ -65,7 +67,7 @@ public class Producto {
         return precio;
     }
 
-    public Integer getStock() {
+    public Double getStock() {
         return stock;
     }
 
@@ -85,8 +87,21 @@ public class Producto {
         this.precio = precio;
     }
 
-    public void setStock(Integer stock) {
+    public void setStock(Double stock) {
         this.stock = stock;
+    }
+
+    public Boolean getPorPeso() {
+        return porPeso;
+    }
+
+    public void setPorPeso(Boolean porPeso) {
+        this.porPeso = porPeso;
+    }
+
+    /** True solo si el producto se vende por kilo. */
+    public boolean esPorPeso() {
+        return Boolean.TRUE.equals(porPeso);
     }
 
     public Long getProveedorId() {
@@ -107,6 +122,6 @@ public class Producto {
 
     @Override
     public String toString() {
-        return "Producto{" + "id=" + id + ", codigo=" + codigo + ", articulo=" + articulo + ", categoria=" + categoria + ", precio=" + precio + ", stock=" + stock + ", proveedorId=" + proveedorId + ", proveedorNombre=" + proveedorNombre + '}';
+        return "Producto{" + "id=" + id + ", codigo=" + codigo + ", articulo=" + articulo + ", categoria=" + categoria + ", precio=" + precio + ", stock=" + stock + ", porPeso=" + porPeso + ", proveedorId=" + proveedorId + ", proveedorNombre=" + proveedorNombre + '}';
     }
 }

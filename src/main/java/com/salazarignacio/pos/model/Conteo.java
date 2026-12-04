@@ -16,9 +16,9 @@ public class Conteo {
     private String usuario;
     private String nota;
     private Integer productos;
-    private Integer unidadesFaltantes;
+    private Double unidadesFaltantes;
     private Double montoFaltante;
-    private Integer unidadesSobrantes;
+    private Double unidadesSobrantes;
     private Double montoSobrante;
     private List<StockMovimiento> detalle = new ArrayList<>();
 
@@ -62,11 +62,11 @@ public class Conteo {
         this.productos = productos;
     }
 
-    public Integer getUnidadesFaltantes() {
+    public Double getUnidadesFaltantes() {
         return unidadesFaltantes;
     }
 
-    public void setUnidadesFaltantes(Integer unidadesFaltantes) {
+    public void setUnidadesFaltantes(Double unidadesFaltantes) {
         this.unidadesFaltantes = unidadesFaltantes;
     }
 
@@ -78,11 +78,11 @@ public class Conteo {
         this.montoFaltante = montoFaltante;
     }
 
-    public Integer getUnidadesSobrantes() {
+    public Double getUnidadesSobrantes() {
         return unidadesSobrantes;
     }
 
-    public void setUnidadesSobrantes(Integer unidadesSobrantes) {
+    public void setUnidadesSobrantes(Double unidadesSobrantes) {
         this.unidadesSobrantes = unidadesSobrantes;
     }
 

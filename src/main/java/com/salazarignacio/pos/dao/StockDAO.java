@@ -26,7 +26,7 @@ import org.springframework.stereotype.Repository;
 public class StockDAO {
 
     /** Lo que había en un producto al bloquearlo. */
-    public record Fila(long id, String codigo, String articulo, int stock, double precio) {}
+    public record Fila(long id, String codigo, String articulo, double stock, double precio) {}
 
     /** Resultado de una entrada o conteo que no encontró un producto (se borró mientras tanto). */
     public static class ProductoInexistenteException extends SQLException {
@@ -51,9 +51,9 @@ public class StockDAO {
                 + " codigo VARCHAR(100),"
                 + " articulo VARCHAR(100),"
                 + " tipo VARCHAR(10) NOT NULL,"
-                + " cantidad INT NOT NULL DEFAULT 0,"
-                + " stock_antes INT NULL,"
-                + " stock_despues INT NULL,"
+                + " cantidad DECIMAL(12,3) NOT NULL DEFAULT 0,"
+                + " stock_antes DECIMAL(12,3) NULL,"
+                + " stock_despues DECIMAL(12,3) NULL,"
                 + " precio_antes DOUBLE NULL,"
                 + " precio_despues DOUBLE NULL,"
                 + " usuario VARCHAR(100),"
@@ -70,16 +70,23 @@ public class StockDAO {
                 + " usuario VARCHAR(100),"
                 + " nota VARCHAR(200),"
                 + " productos INT NOT NULL DEFAULT 0,"
-                + " unidades_faltantes INT NOT NULL DEFAULT 0,"
+                + " unidades_faltantes DECIMAL(12,3) NOT NULL DEFAULT 0,"
                 + " monto_faltante DOUBLE NOT NULL DEFAULT 0,"
-                + " unidades_sobrantes INT NOT NULL DEFAULT 0,"
+                + " unidades_sobrantes DECIMAL(12,3) NOT NULL DEFAULT 0,"
                 + " monto_sobrante DOUBLE NOT NULL DEFAULT 0,"
                 + " INDEX idx_conteo_fecha (fecha)"
                 + ")";
         try (Connection conn = dataSource.getConnection(); Statement stmt = conn.createStatement()) {
             stmt.execute(movimientos);
             stmt.execute(conteos);
+            // Bases de antes de los productos por peso: las cantidades eran enteras
+            Esquema.pasarADecimal(stmt, "stock_movimiento", "cantidad", "NOT NULL DEFAULT 0");
+            Esquema.pasarADecimal(stmt, "stock_movimiento", "stock_antes", "NULL");
+            Esquema.pasarADecimal(stmt, "stock_movimiento", "stock_despues", "NULL");
+            Esquema.pasarADecimal(stmt, "conteo", "unidades_faltantes", "NOT NULL DEFAULT 0");
+            Esquema.pasarADecimal(stmt, "conteo", "unidades_sobrantes", "NOT NULL DEFAULT 0");
             permitirStockNegativo(stmt);
+            TurnoDAO.agregarColumna(stmt, "producto", "por_peso", "BOOLEAN NOT NULL DEFAULT FALSE");
         }
     }
 
@@ -88,18 +95,21 @@ public class StockDAO {
      * el faltante en vez de taparlo con 0. Si la columna se creó sin signo, se cambia, y si una base vieja
      * tiene una restricción CHECK sobre el stock (por ejemplo {@code CHECK (stock >= 0)}), se quita: si no,
      * la base rechaza la venta entera de un producto sin stock.
+     * El stock también pasa a admitir decimales, para los productos que se venden por kilo.
      */
     private static void permitirStockNegativo(Statement stmt) throws SQLException {
         boolean sinSigno;
-        try (ResultSet rs = stmt.executeQuery("SELECT COLUMN_TYPE FROM information_schema.COLUMNS"
+        boolean entero;
+        try (ResultSet rs = stmt.executeQuery("SELECT COLUMN_TYPE, DATA_TYPE FROM information_schema.COLUMNS"
                 + " WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'producto' AND COLUMN_NAME = 'stock'")) {
             if (!rs.next()) {
                 return;
             }
             sinSigno = rs.getString(1).toLowerCase().contains("unsigned");
+            entero = !rs.getString(2).equalsIgnoreCase("decimal");
         }
         List<String> checks = checksDelStock(stmt);
-        if (!sinSigno && checks.isEmpty()) {
+        if (!sinSigno && !entero && checks.isEmpty()) {
             return;
         }
         for (String nombre : checks) {
@@ -110,7 +120,7 @@ public class StockDAO {
                 // MariaDB: un CHECK escrito junto a la columna no se borra por nombre; se va al redefinirla (abajo)
             }
         }
-        stmt.execute("ALTER TABLE producto MODIFY COLUMN stock INT NOT NULL DEFAULT 0");
+        stmt.execute("ALTER TABLE producto MODIFY COLUMN stock " + Esquema.CANTIDAD + " NOT NULL DEFAULT 0");
     }
 
     /** Nombres de las restricciones CHECK de la tabla producto que mencionan la columna stock. */
@@ -147,30 +157,30 @@ public class StockDAO {
                     return null;
                 }
                 return new Fila(rs.getLong("id"), rs.getString("codigo"), rs.getString("articulo"),
-                        rs.getInt("stock"), rs.getDouble("precio"));
+                        rs.getDouble("stock"), rs.getDouble("precio"));
             }
         }
     }
 
-    public static void fijarStock(Connection conn, long productoId, int stock) throws SQLException {
+    public static void fijarStock(Connection conn, long productoId, double stock) throws SQLException {
         try (PreparedStatement stmt = conn.prepareStatement("UPDATE producto SET stock = ? WHERE id = ?")) {
-            stmt.setInt(1, stock);
+            stmt.setDouble(1, stock);
             stmt.setLong(2, productoId);
             stmt.executeUpdate();
         }
     }
 
     /** Movimiento de stock a partir de la fila bloqueada: cantidad es el cambio (con signo). */
-    public static StockMovimiento movimiento(Fila fila, String tipo, int cantidad, LocalDateTime fecha, String usuario) {
+    public static StockMovimiento movimiento(Fila fila, String tipo, double cantidad, LocalDateTime fecha, String usuario) {
         StockMovimiento m = new StockMovimiento();
         m.setFecha(fecha);
         m.setProductoId(fila.id());
         m.setCodigo(fila.codigo());
         m.setArticulo(fila.articulo());
         m.setTipo(tipo);
-        m.setCantidad(cantidad);
+        m.setCantidad(Esquema.redondearCantidad(cantidad));
         m.setStockAntes(fila.stock());
-        m.setStockDespues(fila.stock() + cantidad);
+        m.setStockDespues(Esquema.redondearCantidad(fila.stock() + cantidad));
         m.setUsuario(usuario);
         return m;
     }
@@ -185,9 +195,9 @@ public class StockDAO {
             stmt.setString(3, recortar(m.getCodigo(), 100));
             stmt.setString(4, recortar(m.getArticulo(), 100));
             stmt.setString(5, m.getTipo());
-            stmt.setInt(6, m.getCantidad() == null ? 0 : m.getCantidad());
-            setInt(stmt, 7, m.getStockAntes());
-            setInt(stmt, 8, m.getStockDespues());
+            stmt.setDouble(6, m.getCantidad() == null ? 0 : m.getCantidad());
+            setDouble(stmt, 7, m.getStockAntes());
+            setDouble(stmt, 8, m.getStockDespues());
             setDouble(stmt, 9, m.getPrecioAntes());
             setDouble(stmt, 10, m.getPrecioDespues());
             stmt.setString(11, m.getUsuario());
@@ -264,8 +274,8 @@ public class StockDAO {
                     }
                 }
 
-                int faltan = 0;
-                int sobran = 0;
+                double faltan = 0;
+                double sobran = 0;
                 double montoFaltante = 0;
                 double montoSobrante = 0;
                 for (StockCarga.Renglon r : carga.getItems()) {
@@ -273,7 +283,7 @@ public class StockDAO {
                     if (fila == null) {
                         throw new ProductoInexistenteException(r.getProductoId());
                     }
-                    int diferencia = r.getCantidad() - fila.stock();
+                    double diferencia = Esquema.redondearCantidad(r.getCantidad() - fila.stock());
                     StockMovimiento m = movimiento(fila, StockMovimiento.CONTEO, diferencia, fecha, usuario);
                     m.setConteoId(c.getId());
                     m.setPrecioAntes(fila.precio());
@@ -292,6 +302,8 @@ public class StockDAO {
                     }
                 }
                 c.setProductos(c.getDetalle().size());
+                faltan = Esquema.redondearCantidad(faltan);
+                sobran = Esquema.redondearCantidad(sobran);
                 c.setUnidadesFaltantes(faltan);
                 c.setMontoFaltante(redondear(montoFaltante));
                 c.setUnidadesSobrantes(sobran);
@@ -300,9 +312,9 @@ public class StockDAO {
                 try (PreparedStatement stmt = conn.prepareStatement("UPDATE conteo SET productos = ?, unidades_faltantes = ?,"
                         + " monto_faltante = ?, unidades_sobrantes = ?, monto_sobrante = ? WHERE id = ?")) {
                     stmt.setInt(1, c.getProductos());
-                    stmt.setInt(2, faltan);
+                    stmt.setDouble(2, faltan);
                     stmt.setDouble(3, c.getMontoFaltante());
-                    stmt.setInt(4, sobran);
+                    stmt.setDouble(4, sobran);
                     stmt.setDouble(5, c.getMontoSobrante());
                     stmt.setLong(6, c.getId());
                     stmt.executeUpdate();
@@ -391,9 +403,9 @@ public class StockDAO {
         c.setUsuario(rs.getString("usuario"));
         c.setNota(rs.getString("nota"));
         c.setProductos(rs.getInt("productos"));
-        c.setUnidadesFaltantes(rs.getInt("unidades_faltantes"));
+        c.setUnidadesFaltantes(rs.getDouble("unidades_faltantes"));
         c.setMontoFaltante(rs.getDouble("monto_faltante"));
-        c.setUnidadesSobrantes(rs.getInt("unidades_sobrantes"));
+        c.setUnidadesSobrantes(rs.getDouble("unidades_sobrantes"));
         c.setMontoSobrante(rs.getDouble("monto_sobrante"));
         return c;
     }
@@ -409,9 +421,9 @@ public class StockDAO {
                 m.setCodigo(rs.getString("codigo"));
                 m.setArticulo(rs.getString("articulo"));
                 m.setTipo(rs.getString("tipo"));
-                m.setCantidad(rs.getInt("cantidad"));
-                m.setStockAntes(getInt(rs, "stock_antes"));
-                m.setStockDespues(getInt(rs, "stock_despues"));
+                m.setCantidad(rs.getDouble("cantidad"));
+                m.setStockAntes(getDouble(rs, "stock_antes"));
+                m.setStockDespues(getDouble(rs, "stock_despues"));
                 m.setPrecioAntes(getDouble(rs, "precio_antes"));
                 m.setPrecioDespues(getDouble(rs, "precio_despues"));
                 m.setUsuario(rs.getString("usuario"));
@@ -443,11 +455,6 @@ public class StockDAO {
         return rs.wasNull() ? null : v;
     }
 
-    private static Integer getInt(ResultSet rs, String columna) throws SQLException {
-        int v = rs.getInt(columna);
-        return rs.wasNull() ? null : v;
-    }
-
     private static Double getDouble(ResultSet rs, String columna) throws SQLException {
         double v = rs.getDouble(columna);
         return rs.wasNull() ? null : v;
@@ -458,14 +465,6 @@ public class StockDAO {
             stmt.setNull(i, Types.BIGINT);
         } else {
             stmt.setLong(i, v);
-        }
-    }
-
-    private static void setInt(PreparedStatement stmt, int i, Integer v) throws SQLException {
-        if (v == null) {
-            stmt.setNull(i, Types.INTEGER);
-        } else {
-            stmt.setInt(i, v);
         }
     }
 

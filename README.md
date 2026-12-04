@@ -114,6 +114,17 @@ Solo administradores (`/api/stock/**`): quien carga entradas o conteos podría t
 * **Conteos de inventario** (`POST /api/stock/conteos`, mismo formato con lo contado): el stock de cada producto contado pasa a ser lo contado y el conteo guarda los **faltantes y sobrantes** en unidades y en pesos (a precio de venta). `GET /api/stock/conteos` y `GET /api/stock/conteos/{id}` los muestran.
 * **El stock puede quedar negativo**: una venta nunca se rechaza por stock, y el negativo muestra el faltante en vez de taparlo con 0.
 
+### Productos por peso
+
+Para quesos, fiambres y todo lo que se vende por kilo, sin que el cajero tenga que editar el producto ni pedir autorización.
+
+* Un administrador marca el producto como **por peso** (`porPeso: true`): su `precio` pasa a ser **por kilo** y el `stock` se lleva en kilos.
+* En la caja, el cajero solo carga el **peso** (por ejemplo `0.350`). El renglón de la venta va con `cantidad` en kilos y `precioUnitario` = precio por kilo; el servidor calcula el importe (0,350 × $10.000 = $3.500).
+* **Lo decide el catálogo, no la app**: el servidor marca el renglón como pesado (`porPeso`) según el producto. Un producto que no es por peso solo acepta cantidades enteras.
+* **El precio por kilo pasa por el mismo control** que cualquier otro: cobrarlo por debajo del de lista sigue pidiendo autorización de un administrador. Lo único que carga el cajero es el peso.
+* El peso se redondea al gramo (3 decimales). Cantidades y stock admiten decimales en ventas, entradas, conteos (faltantes y sobrantes en kilos) y anulaciones. Las columnas enteras de una base existente se pasan a `DECIMAL(12,3)` solas al arrancar.
+* Un producto pesado cuenta como **un artículo** en `cantidadArticulos`, pese lo que pese.
+
 ### Seguridad e IA
 
 | Variable | Descripción | Valor por defecto |

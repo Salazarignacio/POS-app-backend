@@ -30,7 +30,8 @@ public class Anulacion {
         a.setProductoId(datos.getProductoId());
         a.setCodigo(recortar(datos.getCodigo()));
         a.setArticulo(recortar(datos.getArticulo().trim()));
-        a.setCantidad(datos.getCantidad());
+        // Hasta el gramo, si es un producto por peso
+        a.setCantidad(Math.round(datos.getCantidad() * 1000.0) / 1000.0);
         a.setPrecioUnitario(Math.round(datos.getPrecioUnitario() * 100.0) / 100.0);
         a.setMonto(Math.round(datos.getPrecioUnitario() * datos.getCantidad() * 100.0) / 100.0);
         return a;
@@ -49,7 +50,7 @@ public class Anulacion {
     private Long productoId;
     private String codigo;
     private String articulo;
-    private Integer cantidad;
+    private Double cantidad;
     private Double precioUnitario;
     private Double monto;
 
@@ -125,11 +126,11 @@ public class Anulacion {
         this.articulo = articulo;
     }
 
-    public Integer getCantidad() {
+    public Double getCantidad() {
         return cantidad;
     }
 
-    public void setCantidad(Integer cantidad) {
+    public void setCantidad(Double cantidad) {
         this.cantidad = cantidad;
     }
 

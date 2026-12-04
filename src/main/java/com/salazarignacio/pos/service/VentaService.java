@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -32,6 +33,8 @@ public class VentaService {
 
     // Como mucho se guardan estas anulaciones por venta (protege la base de un pedido malicioso)
     private static final int MAX_ANULACIONES = 200;
+    // Tope de cantidad por renglón (unidades o kilos), para frenar un número cargado de más por error
+    private static final double MAX_CANTIDAD = 100_000;
 
     public VentaService(VentaDAO ventaDAO, ClienteDAO clienteDAO, TurnoDAO turnoDAO,
             AutorizacionService autorizacionService) {
@@ -48,20 +51,37 @@ public class VentaService {
      * Control contra robos: si un cajero cobra algo por debajo del precio de lista, aplica un descuento
      * o vende algo que no está en el catálogo, hace falta la autorización de un administrador
      * (AutorizacionRequeridaException). Cada renglón guarda el precio de lista, y la venta, quién autorizó.
+     *
+     * Productos por peso: la cantidad va en kilos (hasta 3 decimales) y el precio es por kilo. El cajero solo
+     * carga el peso; el importe se calcula acá y el precio por kilo pasa por el mismo control que cualquier otro.
+     * Los demás productos se venden por unidad entera.
      */
     public Venta registrar(Venta venta, boolean esAdmin) {
         if (venta == null || venta.getItems() == null || venta.getItems().isEmpty()) {
             throw new IllegalArgumentException("La venta no tiene productos");
         }
 
+        Set<Long> porPeso = productosPorPeso(venta);
         double subtotal = 0;
         int articulos = 0;
         for (VentaItem item : venta.getItems()) {
             if (item.getArticulo() == null || item.getArticulo().isBlank()) {
                 throw new IllegalArgumentException("Hay un producto sin nombre en la venta");
             }
-            if (item.getCantidad() == null || item.getCantidad() <= 0) {
+            if (item.getCantidad() == null || item.getCantidad() <= 0 || item.getCantidad() > MAX_CANTIDAD) {
                 throw new IllegalArgumentException("Cantidad inválida para " + item.getArticulo());
+            }
+            boolean pesado = item.getProductoId() != null && porPeso.contains(item.getProductoId());
+            item.setPorPeso(pesado);
+            if (pesado) {
+                // Hasta el gramo
+                item.setCantidad(Math.round(item.getCantidad() * 1000.0) / 1000.0);
+                if (item.getCantidad() <= 0) {
+                    throw new IllegalArgumentException("Peso inválido para " + item.getArticulo());
+                }
+            } else if (item.getCantidad() != Math.rint(item.getCantidad())) {
+                throw new IllegalArgumentException("La cantidad de " + item.getArticulo()
+                        + " tiene que ser un número entero (no se vende por peso)");
             }
             if (item.getPrecioUnitario() == null || item.getPrecioUnitario() < 0) {
                 throw new IllegalArgumentException("Precio inválido para " + item.getArticulo());
@@ -69,7 +89,8 @@ public class VentaService {
             double sub = redondear(item.getPrecioUnitario() * item.getCantidad());
             item.setSubtotal(sub);
             subtotal += sub;
-            articulos += item.getCantidad();
+            // Un producto pesado cuenta como un artículo, pese lo que pese
+            articulos += pesado ? 1 : item.getCantidad().intValue();
         }
 
         double descuento = venta.getDescuento() == null ? 0 : Math.max(0, venta.getDescuento());
@@ -102,6 +123,17 @@ public class VentaService {
             return venta;
         } catch (SQLException e) {
             throw new RuntimeException("Error al registrar la venta: " + e.getMessage(), e);
+        }
+    }
+
+    /** De los productos de la venta, los que se venden por kilo (según el catálogo, no lo que mande la app). */
+    private Set<Long> productosPorPeso(Venta venta) {
+        try {
+            return ventaDAO.productosPorPeso(venta.getItems().stream()
+                    .filter(Objects::nonNull)
+                    .map(VentaItem::getProductoId).filter(Objects::nonNull).distinct().toList());
+        } catch (SQLException e) {
+            throw new RuntimeException("Error al leer los productos: " + e.getMessage(), e);
         }
     }
 
