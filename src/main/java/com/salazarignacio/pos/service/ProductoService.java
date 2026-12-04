@@ -1,5 +1,7 @@
 package com.salazarignacio.pos.service;
 
+import com.salazarignacio.pos.arca.Fiscal;
+
 import com.salazarignacio.pos.dao.ProductoDAO;
 import com.salazarignacio.pos.dao.StockDAO;
 import com.salazarignacio.pos.model.Producto;
@@ -124,6 +126,10 @@ public class ProductoService implements GenericService<Producto> {
         if (entity.getPrecio() < 0) {
             throw new IllegalArgumentException("El precio no puede ser negativo");
         }
+        if (entity.getIva() == null) {
+            entity.setIva(Fiscal.IVA_POR_DEFECTO);
+        }
+        validarIva(entity);
         redondearStock(entity);
 
         try {
@@ -131,6 +137,13 @@ public class ProductoService implements GenericService<Producto> {
         } catch (SQLException e) {
             System.err.println("Error SQL al crear producto: " + e.getMessage());
             throw new RuntimeException("No se pudo crear el producto", e);
+        }
+    }
+
+    /** La alícuota tiene que ser una de las de ARCA (0, 2,5, 5, 10,5, 21 o 27 %). Null en una edición = no cambia. */
+    private static void validarIva(Producto entity) {
+        if (entity.getIva() != null && !Fiscal.alicuotaValida(entity.getIva())) {
+            throw new IllegalArgumentException("El IVA tiene que ser 0, 2,5, 5, 10,5, 21 o 27 %");
         }
     }
 
@@ -168,6 +181,7 @@ public class ProductoService implements GenericService<Producto> {
         if (entity == null) {
             throw new IllegalArgumentException("El producto no puede ser null");
         }
+        validarIva(entity);
         redondearStock(entity);
 
         try {

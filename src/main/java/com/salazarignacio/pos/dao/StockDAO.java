@@ -87,6 +87,8 @@ public class StockDAO {
             Esquema.pasarADecimal(stmt, "conteo", "unidades_sobrantes", "NOT NULL DEFAULT 0");
             permitirStockNegativo(stmt);
             TurnoDAO.agregarColumna(stmt, "producto", "por_peso", "BOOLEAN NOT NULL DEFAULT FALSE");
+            // Factura electrónica: alícuota de IVA de cada producto (el precio la incluye)
+            TurnoDAO.agregarColumna(stmt, "producto", "iva", "DECIMAL(5,2) NOT NULL DEFAULT 21");
         }
     }
 

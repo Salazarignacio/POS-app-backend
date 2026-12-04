@@ -43,6 +43,28 @@ class NegocioServiceTest {
     }
 
     @Test
+    void paraFacturarLosDatosFiscalesTienenQueEstarCompletosYElCuitSerValido() throws Exception {
+        Negocio datos = new Negocio("Almacén", null, null);
+        datos.setCuit("20-40937847-3");
+        assertThrows(IllegalArgumentException.class, () -> negocioService.guardar(datos));
+
+        datos.setCuit("20-40937847-2");
+        datos.setFacturacion(true);
+        assertThrows(IllegalArgumentException.class, () -> negocioService.guardar(datos)); // falta el resto
+
+        datos.setRazonSocial("Almacén SRL");
+        datos.setCondicionIva("RESPONSABLE_INSCRIPTO");
+        datos.setPuntoVenta(2);
+        datos.setInicioActividades(java.time.LocalDate.of(2020, 3, 1));
+        Negocio guardado = negocioService.guardar(datos);
+        assertEquals("20409378472", guardado.getCuit());
+        assertEquals(true, guardado.facturaActiva());
+
+        datos.setCondicionIva("OTRA");
+        assertThrows(IllegalArgumentException.class, () -> negocioService.guardar(datos));
+    }
+
+    @Test
     void rechazaTextosDemasiadoLargos() throws Exception {
         String largo = "a".repeat(NegocioService.MAX_NOMBRE + 1);
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,

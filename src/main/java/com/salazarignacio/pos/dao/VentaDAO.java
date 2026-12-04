@@ -1,6 +1,7 @@
 package com.salazarignacio.pos.dao;
 
 import com.salazarignacio.pos.model.Anulacion;
+import com.salazarignacio.pos.model.CajaMovimiento;
 import com.salazarignacio.pos.model.Movimiento;
 import com.salazarignacio.pos.model.StockMovimiento;
 import com.salazarignacio.pos.model.Venta;
@@ -72,6 +73,11 @@ public class VentaDAO {
             // Productos por peso: la cantidad puede ser en kilos (0,350) y el renglón recuerda que fue por kilo
             Esquema.pasarADecimal(stmt, "venta_item", "cantidad", "NOT NULL");
             TurnoDAO.agregarColumna(stmt, "venta_item", "por_peso", "BOOLEAN NOT NULL DEFAULT FALSE");
+            // Factura electrónica: IVA de cada renglón, y anulación (devolución) de la venta
+            TurnoDAO.agregarColumna(stmt, "venta_item", "iva", "DECIMAL(5,2) NULL");
+            TurnoDAO.agregarColumna(stmt, "venta", "anulada_en", "DATETIME NULL");
+            TurnoDAO.agregarColumna(stmt, "venta", "anulada_por", "VARCHAR(100) NULL");
+            TurnoDAO.agregarColumna(stmt, "venta", "motivo_anulacion", "VARCHAR(200) NULL");
         }
     }
 
@@ -81,7 +87,7 @@ public class VentaDAO {
      */
     public void crear(Venta venta) throws SQLException {
         String sqlVenta = "INSERT INTO venta (fecha, subtotal, descuento, total, cantidad_articulos, cliente_id, usuario, medio_pago, turno_id, autorizado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-        String sqlItem = "INSERT INTO venta_item (venta_id, producto_id, codigo, articulo, precio_unitario, cantidad, subtotal, precio_lista, por_peso) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        String sqlItem = "INSERT INTO venta_item (venta_id, producto_id, codigo, articulo, precio_unitario, cantidad, subtotal, precio_lista, por_peso, iva) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection conn = dataSource.getConnection()) {
             conn.setAutoCommit(false);
@@ -133,6 +139,11 @@ public class VentaDAO {
                             stmtItem.setNull(8, Types.DOUBLE);
                         }
                         stmtItem.setBoolean(9, Boolean.TRUE.equals(item.getPorPeso()));
+                        if (item.getIva() != null) {
+                            stmtItem.setDouble(10, item.getIva());
+                        } else {
+                            stmtItem.setNull(10, Types.DECIMAL);
+                        }
                         stmtItem.executeUpdate();
                         try (ResultSet rs = stmtItem.getGeneratedKeys()) {
                             if (rs.next()) {
@@ -183,16 +194,27 @@ public class VentaDAO {
 
     /** Ventas con fecha en [desde, hasta), de la más nueva a la más vieja, con sus renglones. */
     public List<Venta> leerEntre(LocalDateTime desde, LocalDateTime hasta) throws SQLException {
+        return leerDonde("v.fecha >= ? AND v.fecha < ?", desde, hasta);
+    }
+
+    /** Una venta con sus renglones, o null si no existe. */
+    public Venta leer(long id) throws SQLException {
+        List<Venta> r = leerDonde("v.id = ?", id);
+        return r.isEmpty() ? null : r.get(0);
+    }
+
+    private List<Venta> leerDonde(String condicion, Object... parametros) throws SQLException {
         String sqlVentas = "SELECT v.*, c.nombre AS cliente_nombre FROM venta v LEFT JOIN cliente c ON c.id = v.cliente_id"
-                + " WHERE v.fecha >= ? AND v.fecha < ? ORDER BY v.fecha DESC, v.id DESC";
+                + " WHERE " + condicion + " ORDER BY v.fecha DESC, v.id DESC";
         String sqlItems = "SELECT vi.* FROM venta_item vi JOIN venta v ON v.id = vi.venta_id"
-                + " WHERE v.fecha >= ? AND v.fecha < ? ORDER BY vi.id";
+                + " WHERE " + condicion + " ORDER BY vi.id";
 
         Map<Long, Venta> porId = new LinkedHashMap<>();
         try (Connection conn = dataSource.getConnection()) {
             try (PreparedStatement stmt = conn.prepareStatement(sqlVentas)) {
-                stmt.setObject(1, desde);
-                stmt.setObject(2, hasta);
+                for (int i = 0; i < parametros.length; i++) {
+                    stmt.setObject(i + 1, parametros[i]);
+                }
                 try (ResultSet rs = stmt.executeQuery()) {
                     while (rs.next()) {
                         Venta v = new Venta();
@@ -210,6 +232,9 @@ public class VentaDAO {
                         v.setAutorizadoPor(rs.getString("autorizado_por"));
                         long turnoId = rs.getLong("turno_id");
                         v.setTurnoId(rs.wasNull() ? null : turnoId);
+                        v.setAnuladaEn(rs.getObject("anulada_en", LocalDateTime.class));
+                        v.setAnuladaPor(rs.getString("anulada_por"));
+                        v.setMotivoAnulacion(rs.getString("motivo_anulacion"));
                         porId.put(v.getId(), v);
                     }
                 }
@@ -218,8 +243,9 @@ public class VentaDAO {
                 return new ArrayList<>();
             }
             try (PreparedStatement stmt = conn.prepareStatement(sqlItems)) {
-                stmt.setObject(1, desde);
-                stmt.setObject(2, hasta);
+                for (int i = 0; i < parametros.length; i++) {
+                    stmt.setObject(i + 1, parametros[i]);
+                }
                 try (ResultSet rs = stmt.executeQuery()) {
                     while (rs.next()) {
                         VentaItem it = new VentaItem();
@@ -234,6 +260,8 @@ public class VentaDAO {
                         it.setSubtotal(rs.getDouble("subtotal"));
                         double lista = rs.getDouble("precio_lista");
                         it.setPrecioLista(rs.wasNull() ? null : lista);
+                        double iva = rs.getDouble("iva");
+                        it.setIva(rs.wasNull() ? null : iva);
                         Venta v = porId.get(rs.getLong("venta_id"));
                         if (v != null) {
                             v.getItems().add(it);
@@ -266,6 +294,94 @@ public class VentaDAO {
             }
         }
         return porPeso;
+    }
+
+    /** Alícuota de IVA de cada producto (por id). Los que no existen no aparecen. */
+    public Map<Long, Double> alicuotasIva(java.util.Collection<Long> ids) throws SQLException {
+        Map<Long, Double> r = new java.util.HashMap<>();
+        if (ids.isEmpty()) {
+            return r;
+        }
+        String marcas = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
+        try (Connection conn = dataSource.getConnection();
+                PreparedStatement stmt = conn.prepareStatement("SELECT id, iva FROM producto WHERE id IN (" + marcas + ")")) {
+            int i = 1;
+            for (Long id : ids) {
+                stmt.setLong(i++, id);
+            }
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    r.put(rs.getLong("id"), rs.getDouble("iva"));
+                }
+            }
+        }
+        return r;
+    }
+
+    /**
+     * Anula (devuelve) una venta en una sola transacción: la marca como anulada, vuelve el stock de cada producto,
+     * y según cómo se cobró, baja la deuda del cliente (fiada) o saca el efectivo de la caja del que anula
+     * (turnoRetiro). Devuelve false si ya estaba anulada.
+     */
+    public boolean anular(Venta venta, LocalDateTime fecha, String usuario, String motivo, Long turnoRetiro) throws SQLException {
+        try (Connection conn = dataSource.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                try (PreparedStatement stmt = conn.prepareStatement("UPDATE venta SET anulada_en = ?, anulada_por = ?,"
+                        + " motivo_anulacion = ? WHERE id = ? AND anulada_en IS NULL")) {
+                    stmt.setObject(1, fecha);
+                    stmt.setString(2, usuario);
+                    stmt.setString(3, motivo);
+                    stmt.setLong(4, venta.getId());
+                    if (stmt.executeUpdate() == 0) {
+                        conn.rollback();
+                        return false;
+                    }
+                }
+                for (VentaItem item : venta.getItems()) {
+                    if (item.getProductoId() == null) {
+                        continue;
+                    }
+                    StockDAO.Fila fila = StockDAO.bloquear(conn, item.getProductoId());
+                    if (fila != null) {
+                        StockMovimiento m = StockDAO.movimiento(fila, StockMovimiento.DEVOLUCION, item.getCantidad(), fecha, usuario);
+                        m.setVentaId(venta.getId());
+                        StockDAO.fijarStock(conn, fila.id(), m.getStockDespues());
+                        StockDAO.insertar(conn, m);
+                    }
+                }
+                if (venta.getClienteId() != null) {
+                    Movimiento m = new Movimiento();
+                    m.setClienteId(venta.getClienteId());
+                    m.setFecha(fecha);
+                    m.setTipo(Movimiento.DEVOLUCION);
+                    m.setMonto(venta.getTotal());
+                    m.setVentaId(venta.getId());
+                    m.setNota("Anulación de la venta #" + venta.getId());
+                    m.setUsuario(usuario);
+                    ClienteDAO.insertarMovimiento(conn, m);
+                }
+                if (turnoRetiro != null) {
+                    try (PreparedStatement stmt = conn.prepareStatement("INSERT INTO caja_movimiento"
+                            + " (turno_id, fecha, tipo, monto, nota, usuario, autorizado_por) VALUES (?, ?, ?, ?, ?, ?, NULL)")) {
+                        stmt.setLong(1, turnoRetiro);
+                        stmt.setObject(2, fecha);
+                        stmt.setString(3, CajaMovimiento.RETIRO);
+                        stmt.setDouble(4, venta.getTotal());
+                        stmt.setString(5, "Devolución de la venta #" + venta.getId());
+                        stmt.setString(6, usuario);
+                        stmt.executeUpdate();
+                    }
+                }
+                conn.commit();
+                return true;
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        }
     }
 
     /** Precio de lista actual de cada producto (por id). Los que no existen no aparecen. */

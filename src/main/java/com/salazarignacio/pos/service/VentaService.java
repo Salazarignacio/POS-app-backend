@@ -1,5 +1,6 @@
 package com.salazarignacio.pos.service;
 
+import com.salazarignacio.pos.arca.Fiscal;
 import com.salazarignacio.pos.dao.ClienteDAO;
 import com.salazarignacio.pos.dao.TurnoDAO;
 import com.salazarignacio.pos.model.Anulacion;
@@ -62,6 +63,7 @@ public class VentaService {
         }
 
         Set<Long> porPeso = productosPorPeso(venta);
+        Map<Long, Double> ivas = alicuotasIva(venta);
         double subtotal = 0;
         int articulos = 0;
         for (VentaItem item : venta.getItems()) {
@@ -73,6 +75,11 @@ public class VentaService {
             }
             boolean pesado = item.getProductoId() != null && porPeso.contains(item.getProductoId());
             item.setPorPeso(pesado);
+            // IVA del catálogo (lo que no está en el catálogo va al 21 %)
+            item.setIva(item.getProductoId() == null ? null : ivas.get(item.getProductoId()));
+            if (item.getIva() == null) {
+                item.setIva(Fiscal.IVA_POR_DEFECTO);
+            }
             if (pesado) {
                 // Hasta el gramo
                 item.setCantidad(Math.round(item.getCantidad() * 1000.0) / 1000.0);
@@ -123,6 +130,17 @@ public class VentaService {
             return venta;
         } catch (SQLException e) {
             throw new RuntimeException("Error al registrar la venta: " + e.getMessage(), e);
+        }
+    }
+
+    /** Alícuota de IVA de cada producto de la venta, según el catálogo. */
+    private Map<Long, Double> alicuotasIva(Venta venta) {
+        try {
+            return ventaDAO.alicuotasIva(venta.getItems().stream()
+                    .filter(Objects::nonNull)
+                    .map(VentaItem::getProductoId).filter(Objects::nonNull).distinct().toList());
+        } catch (SQLException e) {
+            throw new RuntimeException("Error al leer los productos: " + e.getMessage(), e);
         }
     }
 

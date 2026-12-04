@@ -12,9 +12,19 @@ public class Producto {
     private Boolean porPeso;
     private Double porcentaje;
     private Long proveedorId;
+    // Alícuota de IVA en % (21 por defecto; 10.5 para algunos alimentos, etc.). El precio la incluye.
+    private Double iva;
     private String proveedorNombre;
 
     public Producto() {
+    }
+
+    public Double getIva() {
+        return iva;
+    }
+
+    public void setIva(Double iva) {
+        this.iva = iva;
     }
 
     public Producto(String articulo, String categoria, Double precio, Double stock, String codigo) {

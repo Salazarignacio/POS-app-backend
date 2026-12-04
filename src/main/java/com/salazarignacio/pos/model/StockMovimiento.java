@@ -10,6 +10,8 @@ public class StockMovimiento {
 
     /** Se vendió (resta). */
     public static final String VENTA = "VENTA";
+    /** Vuelve al stock lo de una venta anulada. */
+    public static final String DEVOLUCION = "DEVOLUCION";
     /** Entró mercadería de un proveedor (suma). */
     public static final String ENTRADA = "ENTRADA";
     /** Ajuste por conteo de inventario: la diferencia entre lo contado y lo que decía el sistema. */
