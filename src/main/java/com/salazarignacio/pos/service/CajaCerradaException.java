@@ -8,4 +8,8 @@ public class CajaCerradaException extends RuntimeException {
     public CajaCerradaException() {
         super("Abrí la caja antes de vender.");
     }
+
+    public CajaCerradaException(String mensaje) {
+        super(mensaje);
+    }
 }

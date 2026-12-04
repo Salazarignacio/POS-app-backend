@@ -88,6 +88,11 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/turnos/actual").hasAnyRole(ADMIN, CAJERO)
                         .requestMatchers(HttpMethod.POST, "/api/turnos", "/api/turnos/actual/**").hasAnyRole(ADMIN, CAJERO)
                         .requestMatchers("/api/turnos/**").hasRole(ADMIN)
+                        // Factura electrónica: la caja reintenta una factura y busca clientes; el resto es de administrador
+                        .requestMatchers(HttpMethod.POST, "/api/facturacion/comprobantes/*/reintentar").hasAnyRole(ADMIN, CAJERO)
+                        .requestMatchers(HttpMethod.GET, "/api/facturacion/clientes", "/api/facturacion/condiciones")
+                        .hasAnyRole(ADMIN, CAJERO)
+                        .requestMatchers("/api/facturacion/**").hasRole(ADMIN)
                         // Control de stock (movimientos, entradas y conteos): solo administradores
                         .requestMatchers("/api/stock/**").hasRole(ADMIN)
                         // Clientes de fiado (nombre, teléfono y deuda): solo con sesión, nunca públicos

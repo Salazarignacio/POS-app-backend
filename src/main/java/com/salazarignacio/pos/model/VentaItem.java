@@ -18,8 +18,18 @@ public class VentaItem {
     // Se vendió por kilo (lo pone el servidor según el producto): precioUnitario es el precio por kilo
     private Boolean porPeso;
     private Double subtotal;
+    // Alícuota de IVA en % (21, 10.5...) según el producto al momento de la venta (la pone el servidor)
+    private Double iva;
 
     public VentaItem() {
+    }
+
+    public Double getIva() {
+        return iva;
+    }
+
+    public void setIva(Double iva) {
+        this.iva = iva;
     }
 
     public Long getId() {

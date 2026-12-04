@@ -61,6 +61,12 @@
         </dependency>
 
         <!-- Tests: JUnit 5, Mockito, MockMvc -->
+        <!-- Factura electrónica de ARCA: firma del pedido de acceso (CMS) con el certificado del negocio -->
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcpkix-jdk18on</artifactId>
+            <version>1.78.1</version>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>

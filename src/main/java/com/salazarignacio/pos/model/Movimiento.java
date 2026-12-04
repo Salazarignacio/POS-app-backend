@@ -9,6 +9,8 @@ public class Movimiento {
 
     public static final String COMPRA = "compra";
     public static final String PAGO = "pago";
+    /** Una venta fiada que se anuló: baja la deuda, pero no entra plata a la caja. */
+    public static final String DEVOLUCION = "devolucion";
 
     private Long id;
     private Long clienteId;

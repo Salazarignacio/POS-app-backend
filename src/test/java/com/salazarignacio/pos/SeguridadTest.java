@@ -56,7 +56,8 @@ import org.springframework.test.web.servlet.MockMvc;
             UsuarioController.class, TurnoController.class,
             com.salazarignacio.pos.controller.StockController.class,
             com.salazarignacio.pos.controller.ProveedorController.class,
-            com.salazarignacio.pos.controller.NegocioController.class},
+            com.salazarignacio.pos.controller.NegocioController.class,
+            com.salazarignacio.pos.controller.FacturacionController.class},
         properties = {
             "app.auth.username=admin",
             "app.auth.password=clave-de-prueba",
@@ -95,6 +96,12 @@ class SeguridadTest {
 
     @MockBean
     private com.salazarignacio.pos.service.NegocioService negocioService;
+
+    @MockBean
+    private com.salazarignacio.pos.service.FacturacionService facturacionService;
+
+    @MockBean
+    private com.salazarignacio.pos.service.DevolucionService devolucionService;
 
     private static final String HASH_CAJA = new BCryptPasswordEncoder().encode("clave-caja");
 
@@ -184,6 +191,46 @@ class SeguridadTest {
                         .contentType(MediaType.APPLICATION_JSON).content(datos))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.nombre").value("Almacén Rosa"));
+    }
+
+    @Test
+    void soloUnAdministradorAnulaVentasYVeElEstadoDeLaFacturacion() throws Exception {
+        cajeroEnLaBase(true);
+        String cajero = token("juan", "clave-caja");
+        String motivo = "{\"motivo\":\"cambio\"}";
+
+        mvc.perform(post("/api/ventas/5/anular").header("Authorization", "Bearer " + cajero)
+                        .contentType(MediaType.APPLICATION_JSON).content(motivo))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/facturacion/estado").header("Authorization", "Bearer " + cajero))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/facturacion/estado"))
+                .andExpect(status().isUnauthorized());
+        // La caja sí busca clientes y reintenta una factura que quedó pendiente
+        mvc.perform(get("/api/facturacion/clientes?q=2040").header("Authorization", "Bearer " + cajero))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/facturacion/comprobantes/3/reintentar").header("Authorization", "Bearer " + cajero))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/facturacion/clientes?q=2040"))
+                .andExpect(status().isUnauthorized());
+
+        String admin = token();
+        mvc.perform(post("/api/ventas/5/anular").header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(motivo))
+                .andExpect(status().isOk());
+        verify(devolucionService).anular(5L, "cambio", "admin");
+        mvc.perform(get("/api/facturacion/estado").header("Authorization", "Bearer " + admin))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void unDatoDeFacturaInvalidoFrenaLaVentaAntesDeRegistrarla() throws Exception {
+        when(facturacionService.receptorDe(any())).thenThrow(new IllegalArgumentException("El CUIT no es válido"));
+        mvc.perform(post("/api/ventas").header("Authorization", "Bearer " + token())
+                        .contentType(MediaType.APPLICATION_JSON).content(VENTA))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("CUIT")));
+        verify(ventaService, org.mockito.Mockito.never()).registrar(any(), anyBoolean());
     }
 
     @Test

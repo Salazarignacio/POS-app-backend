@@ -4,6 +4,10 @@ import com.salazarignacio.pos.model.Venta;
 import com.salazarignacio.pos.config.SecurityConfig;
 import com.salazarignacio.pos.service.AutorizacionRequeridaException;
 import com.salazarignacio.pos.service.CajaCerradaException;
+import com.salazarignacio.pos.service.DevolucionService;
+import com.salazarignacio.pos.service.FacturacionService;
+import java.util.List;
+import org.springframework.web.bind.annotation.PathVariable;
 import com.salazarignacio.pos.service.VentaService;
 import java.util.Map;
 import java.time.LocalDate;
@@ -22,15 +26,23 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/ventas")
 public class VentaController {
 
-    private final VentaService ventaService;
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(VentaController.class);
 
-    public VentaController(VentaService ventaService) {
+    private final VentaService ventaService;
+    private final FacturacionService facturacion;
+    private final DevolucionService devoluciones;
+
+    public VentaController(VentaService ventaService, FacturacionService facturacion, DevolucionService devoluciones) {
         this.ventaService = ventaService;
+        this.facturacion = facturacion;
+        this.devoluciones = devoluciones;
     }
 
     /**
      * Registra una venta y descuenta el stock. Devuelve la venta guardada con su id y fecha.
      * El usuario sale de la sesión (el token), nunca de lo que manda el navegador.
+     * Si corresponde factura, se pide el CAE después de registrar: la venta queda aunque ARCA no responda
+     * (la factura queda pendiente y se reintenta sola).
      */
     @PostMapping
     public ResponseEntity<?> registrar(@RequestBody Venta venta, Authentication auth) {
@@ -38,7 +50,16 @@ public class VentaController {
             if (venta != null) {
                 venta.setUsuario(auth != null ? auth.getName() : null);
             }
-            return ResponseEntity.status(HttpStatus.CREATED).body(ventaService.registrar(venta, SecurityConfig.esAdmin(auth)));
+            FacturacionService.Receptor receptor = venta == null || venta.getItems() == null ? null : facturacion.receptorDe(venta);
+            Venta registrada = ventaService.registrar(venta, SecurityConfig.esAdmin(auth));
+            if (receptor != null) {
+                try {
+                    registrada.setComprobante(facturacion.facturar(registrada, receptor));
+                } catch (RuntimeException e) {
+                    log.error("La venta {} se registró pero no se pudo crear la factura", registrada.getId(), e);
+                }
+            }
+            return ResponseEntity.status(HttpStatus.CREATED).body(registrada);
         } catch (AutorizacionRequeridaException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(Map.of("codigo", AutorizacionRequeridaException.CODIGO, "error", e.getMessage()));
@@ -49,6 +70,20 @@ public class VentaController {
             return ResponseEntity.badRequest().body(e.getMessage());
         } catch (RuntimeException e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(e.getMessage());
+        }
+    }
+
+    /** Anula (devuelve) una venta: solo administradores. Body: {"motivo": "..."}. */
+    @PostMapping("/{id}/anular")
+    public ResponseEntity<?> anular(@PathVariable long id, @RequestBody(required = false) Map<String, String> datos,
+            Authentication auth) {
+        try {
+            return ResponseEntity.ok(devoluciones.anular(id, datos == null ? null : datos.get("motivo"), auth.getName()));
+        } catch (CajaCerradaException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("codigo", CajaCerradaException.CODIGO, "error", e.getMessage()));
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
     }
 
@@ -63,7 +98,9 @@ public class VentaController {
         try {
             LocalDate h = hasta == null ? ventaService.hoy() : LocalDate.parse(hasta);
             LocalDate d = desde == null ? h.minusDays(29) : LocalDate.parse(desde);
-            return ResponseEntity.ok(ventaService.listar(d, h));
+            List<Venta> ventas = ventaService.listar(d, h);
+            facturacion.completar(ventas);
+            return ResponseEntity.ok(ventas);
         } catch (DateTimeParseException e) {
             return ResponseEntity.badRequest().body("Fecha inválida, usá el formato AAAA-MM-DD");
         } catch (IllegalArgumentException e) {

@@ -29,8 +29,66 @@ public class Venta {
     // Productos que estuvieron en el carrito y no se cobraron (los manda la app al cobrar)
     private List<Anulacion> anulaciones = new ArrayList<>();
     private List<VentaItem> items = new ArrayList<>();
+    // Al cobrar: qué comprobante hacer (lo manda la app, no se devuelve)
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+    private DatosFactura factura;
+    // Factura electrónica de la venta (null si se vendió sin factura) y, si se anuló, su nota de crédito
+    private Comprobante comprobante;
+    private Comprobante notaCredito;
+    // Anulación (devolución) de la venta: cuándo, quién y por qué
+    private LocalDateTime anuladaEn;
+    private String anuladaPor;
+    private String motivoAnulacion;
 
     public Venta() {
+    }
+
+    public DatosFactura getFactura() {
+        return factura;
+    }
+
+    public void setFactura(DatosFactura factura) {
+        this.factura = factura;
+    }
+
+    public Comprobante getComprobante() {
+        return comprobante;
+    }
+
+    public void setComprobante(Comprobante comprobante) {
+        this.comprobante = comprobante;
+    }
+
+    public Comprobante getNotaCredito() {
+        return notaCredito;
+    }
+
+    public void setNotaCredito(Comprobante notaCredito) {
+        this.notaCredito = notaCredito;
+    }
+
+    public LocalDateTime getAnuladaEn() {
+        return anuladaEn;
+    }
+
+    public void setAnuladaEn(LocalDateTime anuladaEn) {
+        this.anuladaEn = anuladaEn;
+    }
+
+    public String getAnuladaPor() {
+        return anuladaPor;
+    }
+
+    public void setAnuladaPor(String anuladaPor) {
+        this.anuladaPor = anuladaPor;
+    }
+
+    public String getMotivoAnulacion() {
+        return motivoAnulacion;
+    }
+
+    public void setMotivoAnulacion(String motivoAnulacion) {
+        this.motivoAnulacion = motivoAnulacion;
     }
 
     public Long getId() {

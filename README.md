@@ -125,6 +125,44 @@ Para quesos, fiambres y todo lo que se vende por kilo, sin que el cajero tenga q
 * El peso se redondea al gramo (3 decimales). Cantidades y stock admiten decimales en ventas, entradas, conteos (faltantes y sobrantes en kilos) y anulaciones. Las columnas enteras de una base existente se pasan a `DECIMAL(12,3)` solas al arrancar.
 * Un producto pesado cuenta como **un artículo** en `cantidadArticulos`, pese lo que pese.
 
+### Factura electrónica (ARCA)
+
+La app pide el CAE **directo a ARCA** (web services WSAA y WSFEv1), sin intermediarios. Emite como **Responsable Inscripto** (Factura A o B) o **Monotributo** (Factura C), y la nota de crédito que corresponde al anular.
+
+| Vende \ Compra | Responsable Inscripto | Monotributista | Consumidor final, exento, etc. |
+|---|---|---|---|
+| Responsable Inscripto | Factura A | Factura A (con la leyenda de la Ley 27.618) | Factura B |
+| Monotributo | Factura C | Factura C | Factura C |
+
+* Se activa en **Datos del negocio** (razón social, CUIT, condición frente al IVA, punto de venta, inicio de actividades). Con la facturación activa, **cada venta sale con factura a consumidor final** salvo que en el cobro se elija "Con CUIT" o "Sin factura" (el ticket dice "no válido como factura").
+* A consumidor final se puede poner DNI; desde **$10.000.000** (`ARCA_UMBRAL_IDENTIFICACION`, RG 5866) es obligatorio. "Con CUIT" valida el dígito verificador y guarda al cliente para la próxima.
+* Cada producto tiene su **alícuota de IVA** (21 % por defecto; 0, 2,5, 5, 10,5 o 27 %). Los precios son finales: el neto y el IVA se separan por alícuota, y el descuento se reparte entre ellas sin descuadrar el total.
+* **Sin conexión no se frena la caja**: la venta se registra y la factura queda **pendiente**; se reintenta sola cada `ARCA_REINTENTO_MINUTOS` y a mano desde el Historial. Antes de pedir un número se guarda cuál se intentó, y al reintentar primero se consulta a ARCA: si la había autorizado (se perdió la respuesta), se toma ese CAE y **nunca se duplica** una factura.
+* Si ARCA la **rechaza**, queda con el motivo para corregirlo y reintentar.
+* **Anular una venta** (solo administradores, con motivo): el stock vuelve; en efectivo la plata sale de la caja abierta de quien anula; fiada, se descuenta de la cuenta del cliente; facturada, se emite la nota de crédito que referencia a la factura.
+
+**Puesta en marcha**
+
+1. Generar la clave y el pedido de certificado (CSR):
+   ```bash
+   openssl genrsa -out negocio.key 2048
+   openssl req -new -key negocio.key -subj "/C=AR/O=Razon Social/CN=pos/serialNumber=CUIT 20123456789" -out negocio.csr
+   ```
+2. Pruebas (**homologación**): en ARCA, con clave fiscal, adherir "WSASS - Autogestión Certificados Homologación", crear el certificado con el CSR y autorizarlo para el servicio `wsfe`.
+   Producción: "Administración de Certificados Digitales" → certificado; "Administrador de Relaciones de Clave Fiscal" → nueva relación con el servicio "Facturación Electrónica" (`wsfe`).
+3. Dar de alta un **punto de venta** "Factura electrónica - Monotributo / Responsable Inscripto - **Web Services**" (en ARCA → "Administración de puntos de venta y domicilios").
+4. Configurar el servidor (la clave **no** va al repositorio):
+
+| Variable | Valor |
+|---|---|
+| `ARCA_CERTIFICADO` | Ruta del certificado (`.crt`/`.pem`) |
+| `ARCA_CLAVE` | Ruta de la clave privada (`negocio.key`, PKCS#1 o PKCS#8) |
+| `ARCA_PRODUCCION` | `true` para facturas reales; por defecto `false` (homologación) |
+| `ARCA_REINTENTO_MINUTOS` | Cada cuánto se reintentan las pendientes (5) |
+| `ARCA_UMBRAL_IDENTIFICACION` | Total desde el que se pide DNI/CUIT a consumidor final (10000000) |
+
+5. En **Datos del negocio** cargar los datos fiscales y usar **Probar conexión con ARCA**.
+
 ### Seguridad e IA
 
 | Variable | Descripción | Valor por defecto |
@@ -224,6 +262,13 @@ La API queda en `http://localhost:8080`.
 |--------|----------|-------------|
 | POST | `/api/ventas` | Registra una venta y descuenta el stock. Con `clienteId`, la anota como fiada en la cuenta del cliente |
 | GET | `/api/ventas?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` | Ventas del período con su detalle (sin parámetros: últimos 30 días) |
+| POST | `/api/ventas/{id}/anular` | Anula (devuelve) una venta: `{ "motivo": "..." }`. Solo administradores |
+| GET | `/api/facturacion/estado?probar=true` | Estado de la facturación y de los servidores de ARCA. Solo administradores |
+| GET | `/api/facturacion/condiciones` | Condiciones frente al IVA del cliente |
+| GET | `/api/facturacion/clientes?q=` | Clientes ya facturados (CUIT, DNI o nombre) |
+| POST | `/api/facturacion/comprobantes/{id}/reintentar` | Vuelve a pedir el CAE de una factura pendiente o rechazada |
+
+Con la facturación activa, la venta puede llevar `"factura": { "modo": "CONSUMIDOR_FINAL" | "CLIENTE" | "NINGUNA", "documento": "20123456786", "nombre": "...", "condicionIva": 6 }` (sin `factura`, consumidor final). La respuesta trae el `comprobante` con su estado, número, CAE y el link del QR.
 
 ```json
 {

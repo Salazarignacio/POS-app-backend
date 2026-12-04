@@ -31,3 +31,9 @@ resources/application.properties
 .classpath
 .project
 .vscode/
+
+# Certificados y claves de ARCA: nunca al repositorio
+*.key
+*.crt
+*.pem
+*.csr

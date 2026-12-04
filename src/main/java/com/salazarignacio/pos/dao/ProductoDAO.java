@@ -29,6 +29,7 @@ public class ProductoDAO implements GenericDAO<Producto> {
         );
         prod.setId(rs.getLong("id"));
         prod.setPorPeso(rs.getBoolean("por_peso"));
+        prod.setIva(rs.getDouble("iva"));
         long provId = rs.getLong("proveedor_id");
         if (!rs.wasNull()) {
             prod.setProveedorId(provId);
@@ -42,7 +43,7 @@ public class ProductoDAO implements GenericDAO<Producto> {
         if (entity == null) {
             throw new IllegalArgumentException("El producto no puede ser null");
         }
-        String sql = "INSERT INTO producto (articulo, categoria, precio, stock, codigo, proveedor_id, por_peso) VALUES (?,?,?,?,?,?,?)";
+        String sql = "INSERT INTO producto (articulo, categoria, precio, stock, codigo, proveedor_id, por_peso, iva) VALUES (?,?,?,?,?,?,?,?)";
 
         try (Connection conn = dataSource.getConnection(); PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             stmt.setString(1, entity.getArticulo());
@@ -64,6 +65,7 @@ public class ProductoDAO implements GenericDAO<Producto> {
                 stmt.setNull(6, java.sql.Types.BIGINT);
             }
             stmt.setBoolean(7, entity.esPorPeso());
+            stmt.setDouble(8, entity.getIva() != null ? entity.getIva() : com.salazarignacio.pos.arca.Fiscal.IVA_POR_DEFECTO);
 
             int filasAfectadas = stmt.executeUpdate();
 
@@ -148,8 +150,8 @@ public class ProductoDAO implements GenericDAO<Producto> {
         }
 
         String sql = "UPDATE producto SET articulo = ?, categoria = ?, "
-                + "precio = ?, stock = ?, codigo = ?, proveedor_id = ?, por_peso = COALESCE(?, por_peso) "
-                + "WHERE id = ?";
+                + "precio = ?, stock = ?, codigo = ?, proveedor_id = ?, por_peso = COALESCE(?, por_peso), "
+                + "iva = COALESCE(?, iva) WHERE id = ?";
 
         try (Connection conn = dataSource.getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
 
@@ -181,7 +183,12 @@ public class ProductoDAO implements GenericDAO<Producto> {
             } else {
                 stmt.setNull(7, java.sql.Types.BOOLEAN);
             }
-            stmt.setLong(8, id);
+            if (entity.getIva() != null) {
+                stmt.setDouble(8, entity.getIva());
+            } else {
+                stmt.setNull(8, java.sql.Types.DECIMAL);
+            }
+            stmt.setLong(9, id);
 
             int filasAfectadas = stmt.executeUpdate();
 

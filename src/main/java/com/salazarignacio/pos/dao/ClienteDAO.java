@@ -68,7 +68,7 @@ public class ClienteDAO {
     }
 
     private static final String SQL_CLIENTES = "SELECT c.id, c.nombre, c.telefono, c.limite, c.creado_por, c.autorizado_por,"
-            + " COALESCE(SUM(CASE WHEN m.tipo = 'compra' THEN m.monto WHEN m.tipo = 'pago' THEN -m.monto ELSE 0 END), 0) AS saldo,"
+            + " COALESCE(SUM(CASE WHEN m.tipo = 'compra' THEN m.monto WHEN m.tipo IN ('pago', 'devolucion') THEN -m.monto ELSE 0 END), 0) AS saldo,"
             + " MAX(m.fecha) AS ultimo"
             + " FROM cliente c LEFT JOIN cuenta_movimiento m ON m.cliente_id = c.id";
 
