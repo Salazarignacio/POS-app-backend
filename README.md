@@ -78,7 +78,7 @@ Se definen en `src/main/resources/application.properties` con la sintaxis `${VAR
 
 * **Administrador principal**: el de `ADMIN_USER` / `ADMIN_PASSWORD`. Siempre existe y no se puede desactivar desde la app.
 * **Usuarios de la base**: los crea un administrador desde la app (botón de sesión → Usuarios). Pueden ser `CAJERO` o `ADMIN`.
-* Un **cajero** puede vender, fiar y registrar pagos de fiado. Todo lo demás (productos, proveedores, editar o borrar clientes, usuarios) es solo para administradores.
+* Un **cajero** puede vender, fiar, registrar pagos de fiado y dar de alta proveedores. Todo lo demás (productos, editar o borrar proveedores, editar o borrar clientes, usuarios) es solo para administradores.
 * El rol se lee de la base en cada pedido: si se desactiva a un usuario o se le cambia el rol, vale al instante aunque tenga la sesión abierta.
 * Los usuarios no se borran, se desactivan: las ventas guardan el nombre de quien las hizo.
 
