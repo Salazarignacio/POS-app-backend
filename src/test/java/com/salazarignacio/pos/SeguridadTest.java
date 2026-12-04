@@ -55,7 +55,8 @@ import org.springframework.test.web.servlet.MockMvc;
         controllers = {ProductoController.class, VentaController.class, AuthController.class, IaController.class,
             UsuarioController.class, TurnoController.class,
             com.salazarignacio.pos.controller.StockController.class,
-            com.salazarignacio.pos.controller.ProveedorController.class},
+            com.salazarignacio.pos.controller.ProveedorController.class,
+            com.salazarignacio.pos.controller.NegocioController.class},
         properties = {
             "app.auth.username=admin",
             "app.auth.password=clave-de-prueba",
@@ -91,6 +92,9 @@ class SeguridadTest {
 
     @MockBean
     private com.salazarignacio.pos.service.ProveedorService proveedorService;
+
+    @MockBean
+    private com.salazarignacio.pos.service.NegocioService negocioService;
 
     private static final String HASH_CAJA = new BCryptPasswordEncoder().encode("clave-caja");
 
@@ -156,6 +160,30 @@ class SeguridadTest {
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/usuarios").header("Authorization", "Bearer " + t))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void losDatosDelNegocioSonPublicosPeroSoloLosCambiaUnAdministrador() throws Exception {
+        when(negocioService.leer()).thenReturn(new com.salazarignacio.pos.model.Negocio("Almacén Rosa", null, null));
+        when(negocioService.guardar(any())).thenAnswer(inv -> inv.getArgument(0));
+        String datos = "{\"nombre\":\"Almacén Rosa\"}";
+
+        mvc.perform(get("/api/negocio"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nombre").value("Almacén Rosa"));
+        mvc.perform(put("/api/negocio").contentType(MediaType.APPLICATION_JSON).content(datos))
+                .andExpect(status().isUnauthorized());
+
+        cajeroEnLaBase(true);
+        String cajero = token("juan", "clave-caja");
+        mvc.perform(put("/api/negocio").header("Authorization", "Bearer " + cajero)
+                        .contentType(MediaType.APPLICATION_JSON).content(datos))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(put("/api/negocio").header("Authorization", "Bearer " + token())
+                        .contentType(MediaType.APPLICATION_JSON).content(datos))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nombre").value("Almacén Rosa"));
     }
 
     @Test
