@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -53,7 +54,8 @@ import org.springframework.test.web.servlet.MockMvc;
 @WebMvcTest(
         controllers = {ProductoController.class, VentaController.class, AuthController.class, IaController.class,
             UsuarioController.class, TurnoController.class,
-            com.salazarignacio.pos.controller.StockController.class},
+            com.salazarignacio.pos.controller.StockController.class,
+            com.salazarignacio.pos.controller.ProveedorController.class},
         properties = {
             "app.auth.username=admin",
             "app.auth.password=clave-de-prueba",
@@ -86,6 +88,9 @@ class SeguridadTest {
 
     @MockBean
     private com.salazarignacio.pos.service.StockService stockService;
+
+    @MockBean
+    private com.salazarignacio.pos.service.ProveedorService proveedorService;
 
     private static final String HASH_CAJA = new BCryptPasswordEncoder().encode("clave-caja");
 
@@ -151,6 +156,26 @@ class SeguridadTest {
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/usuarios").header("Authorization", "Bearer " + t))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void elCajeroCreaProveedoresPeroNoLosEditaNiBorra() throws Exception {
+        cajeroEnLaBase(true);
+        String t = token("juan", "clave-caja");
+        String proveedor = "{\"nombre\":\"Distribuidora Sur\"}";
+
+        mvc.perform(post("/api/proveedores").header("Authorization", "Bearer " + t)
+                        .contentType(MediaType.APPLICATION_JSON).content(proveedor))
+                .andExpect(status().isCreated());
+        mvc.perform(put("/api/proveedores/1").header("Authorization", "Bearer " + t)
+                        .contentType(MediaType.APPLICATION_JSON).content(proveedor))
+                .andExpect(status().isForbidden());
+        mvc.perform(delete("/api/proveedores/1").header("Authorization", "Bearer " + t))
+                .andExpect(status().isForbidden());
+        // Sin sesión, nadie crea proveedores
+        mvc.perform(post("/api/proveedores")
+                        .contentType(MediaType.APPLICATION_JSON).content(proveedor))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test

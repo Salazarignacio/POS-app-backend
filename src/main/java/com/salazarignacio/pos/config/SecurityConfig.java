@@ -102,6 +102,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/ventas").hasAnyRole(ADMIN, CAJERO)
                         .requestMatchers(HttpMethod.POST, "/api/clientes").hasAnyRole(ADMIN, CAJERO)
                         .requestMatchers(HttpMethod.POST, "/api/clientes/*/pagos").hasAnyRole(ADMIN, CAJERO)
+                        // Un cajero puede dar de alta un proveedor (por ejemplo, al recibir mercadería);
+                        // editarlo o borrarlo sigue siendo de administrador
+                        .requestMatchers(HttpMethod.POST, "/api/proveedores").hasAnyRole(ADMIN, CAJERO)
                         .anyRequest().hasRole(ADMIN))
                 .oauth2ResourceServer(o -> o.jwt(jwt -> jwt.jwtAuthenticationConverter(token -> {
                     // Sin rol (usuario desactivado o borrado) el token sigue siendo válido pero no habilita nada.
