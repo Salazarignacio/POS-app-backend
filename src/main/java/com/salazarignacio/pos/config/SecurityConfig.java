@@ -48,7 +48,7 @@ import org.springframework.security.core.Authentication;
  *
  * Roles:
  * - CAJERO: vende, fía y registra pagos de fiado.
- * - ADMIN: todo lo demás (productos, proveedores, clientes, usuarios).
+ * - ADMIN: todo lo demás (productos, proveedores, clientes, usuarios, datos del negocio).
  * El rol se lee de la base en cada pedido, así desactivar a un cajero vale al instante.
  */
 @Configuration
