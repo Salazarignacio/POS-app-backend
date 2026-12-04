@@ -14,7 +14,7 @@ class StockServiceTest {
         for (int i = 0; i < pares.length; i += 2) {
             StockCarga.Renglon r = new StockCarga.Renglon();
             r.setProductoId((Long) pares[i]);
-            r.setCantidad((Integer) pares[i + 1]);
+            r.setCantidad(pares[i + 1] == null ? null : ((Number) pares[i + 1]).doubleValue());
             c.getItems().add(r);
         }
         return c;
@@ -26,7 +26,15 @@ class StockServiceTest {
         StockCarga limpia = StockService.validar(carga(1L, 5, 2L, 3, 1L, 4), "se contó", false);
         assertThat(limpia.getItems()).hasSize(2);
         assertThat(limpia.getItems().get(0).getProductoId()).isEqualTo(1L);
-        assertThat(limpia.getItems().get(0).getCantidad()).isEqualTo(9);
+        assertThat(limpia.getItems().get(0).getCantidad()).isEqualTo(9.0);
+    }
+
+    @Test
+    void losKilosSeSumanHastaElGramo() {
+        // Queso contado en dos hormas: 1,2345 kg + 0,8 kg
+        StockCarga limpia = StockService.validar(carga(1L, 1.2345, 1L, 0.8), "se contó", false);
+        assertThat(limpia.getItems()).hasSize(1);
+        assertThat(limpia.getItems().get(0).getCantidad()).isEqualTo(2.035);
     }
 
     @Test

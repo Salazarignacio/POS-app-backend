@@ -49,8 +49,9 @@ public class VentaDAO {
                 + " codigo VARCHAR(100),"
                 + " articulo VARCHAR(100) NOT NULL,"
                 + " precio_unitario DOUBLE NOT NULL,"
-                + " cantidad INT NOT NULL,"
+                + " cantidad DECIMAL(12,3) NOT NULL,"
                 + " subtotal DOUBLE NOT NULL,"
+                + " por_peso BOOLEAN NOT NULL DEFAULT FALSE,"
                 + " INDEX idx_venta_item_producto (producto_id),"
                 + " FOREIGN KEY (venta_id) REFERENCES venta(id) ON DELETE CASCADE"
                 + ")";
@@ -68,6 +69,9 @@ public class VentaDAO {
                     stmt.execute("ALTER TABLE venta ADD COLUMN usuario VARCHAR(100) NULL");
                 }
             }
+            // Productos por peso: la cantidad puede ser en kilos (0,350) y el renglón recuerda que fue por kilo
+            Esquema.pasarADecimal(stmt, "venta_item", "cantidad", "NOT NULL");
+            TurnoDAO.agregarColumna(stmt, "venta_item", "por_peso", "BOOLEAN NOT NULL DEFAULT FALSE");
         }
     }
 
@@ -77,7 +81,7 @@ public class VentaDAO {
      */
     public void crear(Venta venta) throws SQLException {
         String sqlVenta = "INSERT INTO venta (fecha, subtotal, descuento, total, cantidad_articulos, cliente_id, usuario, medio_pago, turno_id, autorizado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-        String sqlItem = "INSERT INTO venta_item (venta_id, producto_id, codigo, articulo, precio_unitario, cantidad, subtotal, precio_lista) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+        String sqlItem = "INSERT INTO venta_item (venta_id, producto_id, codigo, articulo, precio_unitario, cantidad, subtotal, precio_lista, por_peso) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection conn = dataSource.getConnection()) {
             conn.setAutoCommit(false);
@@ -121,13 +125,14 @@ public class VentaDAO {
                         stmtItem.setString(3, item.getCodigo());
                         stmtItem.setString(4, item.getArticulo());
                         stmtItem.setDouble(5, item.getPrecioUnitario());
-                        stmtItem.setInt(6, item.getCantidad());
+                        stmtItem.setDouble(6, item.getCantidad());
                         stmtItem.setDouble(7, item.getSubtotal());
                         if (item.getPrecioLista() != null) {
                             stmtItem.setDouble(8, item.getPrecioLista());
                         } else {
                             stmtItem.setNull(8, Types.DOUBLE);
                         }
+                        stmtItem.setBoolean(9, Boolean.TRUE.equals(item.getPorPeso()));
                         stmtItem.executeUpdate();
                         try (ResultSet rs = stmtItem.getGeneratedKeys()) {
                             if (rs.next()) {
@@ -224,7 +229,8 @@ public class VentaDAO {
                         it.setCodigo(rs.getString("codigo"));
                         it.setArticulo(rs.getString("articulo"));
                         it.setPrecioUnitario(rs.getDouble("precio_unitario"));
-                        it.setCantidad(rs.getInt("cantidad"));
+                        it.setCantidad(rs.getDouble("cantidad"));
+                        it.setPorPeso(rs.getBoolean("por_peso"));
                         it.setSubtotal(rs.getDouble("subtotal"));
                         double lista = rs.getDouble("precio_lista");
                         it.setPrecioLista(rs.wasNull() ? null : lista);
@@ -237,6 +243,29 @@ public class VentaDAO {
             }
         }
         return new ArrayList<>(porId.values());
+    }
+
+    /** De los productos pedidos (por id), los que se venden por kilo. */
+    public java.util.Set<Long> productosPorPeso(java.util.Collection<Long> ids) throws SQLException {
+        java.util.Set<Long> porPeso = new java.util.HashSet<>();
+        if (ids.isEmpty()) {
+            return porPeso;
+        }
+        String marcas = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
+        try (Connection conn = dataSource.getConnection();
+                PreparedStatement stmt = conn.prepareStatement(
+                        "SELECT id FROM producto WHERE por_peso = TRUE AND id IN (" + marcas + ")")) {
+            int i = 1;
+            for (Long id : ids) {
+                stmt.setLong(i++, id);
+            }
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    porPeso.add(rs.getLong("id"));
+                }
+            }
+        }
+        return porPeso;
     }
 
     /** Precio de lista actual de cada producto (por id). Los que no existen no aparecen. */

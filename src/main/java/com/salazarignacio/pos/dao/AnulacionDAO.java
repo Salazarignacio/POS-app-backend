@@ -41,7 +41,7 @@ public class AnulacionDAO {
                 + " producto_id BIGINT NULL,"
                 + " codigo VARCHAR(100),"
                 + " articulo VARCHAR(100) NOT NULL,"
-                + " cantidad INT NOT NULL,"
+                + " cantidad DECIMAL(12,3) NOT NULL,"
                 + " precio_unitario DOUBLE NOT NULL,"
                 + " monto DOUBLE NOT NULL,"
                 + " INDEX idx_anulacion_turno (turno_id),"
@@ -52,6 +52,7 @@ public class AnulacionDAO {
             TurnoDAO.agregarColumna(stmt, "venta", "autorizado_por", "VARCHAR(100) NULL");
             TurnoDAO.agregarColumna(stmt, "venta_item", "precio_lista", "DOUBLE NULL");
             TurnoDAO.agregarColumna(stmt, "caja_movimiento", "autorizado_por", "VARCHAR(100) NULL");
+            Esquema.pasarADecimal(stmt, "anulacion", "cantidad", "NOT NULL");
         }
     }
 
@@ -68,7 +69,7 @@ public class AnulacionDAO {
             setLong(stmt, 6, a.getProductoId());
             stmt.setString(7, a.getCodigo());
             stmt.setString(8, a.getArticulo());
-            stmt.setInt(9, a.getCantidad());
+            stmt.setDouble(9, a.getCantidad());
             stmt.setDouble(10, a.getPrecioUnitario());
             stmt.setDouble(11, a.getMonto());
             stmt.executeUpdate();
@@ -117,7 +118,7 @@ public class AnulacionDAO {
                     a.setProductoId(rs.wasNull() ? null : productoId);
                     a.setCodigo(rs.getString("codigo"));
                     a.setArticulo(rs.getString("articulo"));
-                    a.setCantidad(rs.getInt("cantidad"));
+                    a.setCantidad(rs.getDouble("cantidad"));
                     a.setPrecioUnitario(rs.getDouble("precio_unitario"));
                     a.setMonto(rs.getDouble("monto"));
                     lista.add(a);

@@ -9,7 +9,10 @@ CREATE TABLE IF NOT EXISTS producto (
     articulo VARCHAR(100) NOT NULL,
     categoria VARCHAR(50),
     precio DOUBLE NOT NULL,
-    stock INT NOT NULL,
+    -- Unidades, o kilos (con hasta 3 decimales) si el producto se vende por peso
+    stock DECIMAL(12,3) NOT NULL DEFAULT 0,
+    -- Se vende por kilo: el precio es por kilo y la caja pide el peso
+    por_peso BOOLEAN NOT NULL DEFAULT FALSE,
     codigo VARCHAR(100) UNIQUE NOT NULL,
     proveedor_id BIGINT NULL,
     FOREIGN KEY (proveedor_id) REFERENCES proveedor(id)
@@ -39,9 +42,10 @@ CREATE TABLE IF NOT EXISTS venta_item (
     codigo VARCHAR(100),
     articulo VARCHAR(100) NOT NULL,
     precio_unitario DOUBLE NOT NULL,
-    cantidad INT NOT NULL,
+    cantidad DECIMAL(12,3) NOT NULL,
     subtotal DOUBLE NOT NULL,
     precio_lista DOUBLE NULL,
+    por_peso BOOLEAN NOT NULL DEFAULT FALSE,
     INDEX idx_venta_item_producto (producto_id),
     FOREIGN KEY (venta_id) REFERENCES venta(id) ON DELETE CASCADE
 );
@@ -123,7 +127,7 @@ CREATE TABLE IF NOT EXISTS anulacion (
     producto_id BIGINT NULL,
     codigo VARCHAR(100),
     articulo VARCHAR(100) NOT NULL,
-    cantidad INT NOT NULL,
+    cantidad DECIMAL(12,3) NOT NULL,
     precio_unitario DOUBLE NOT NULL,
     monto DOUBLE NOT NULL,
     INDEX idx_anulacion_turno (turno_id),
@@ -138,9 +142,9 @@ CREATE TABLE IF NOT EXISTS stock_movimiento (
     codigo VARCHAR(100),
     articulo VARCHAR(100),
     tipo VARCHAR(10) NOT NULL,
-    cantidad INT NOT NULL DEFAULT 0,
-    stock_antes INT NULL,
-    stock_despues INT NULL,
+    cantidad DECIMAL(12,3) NOT NULL DEFAULT 0,
+    stock_antes DECIMAL(12,3) NULL,
+    stock_despues DECIMAL(12,3) NULL,
     precio_antes DOUBLE NULL,
     precio_despues DOUBLE NULL,
     usuario VARCHAR(100),
@@ -159,9 +163,9 @@ CREATE TABLE IF NOT EXISTS conteo (
     usuario VARCHAR(100),
     nota VARCHAR(200),
     productos INT NOT NULL DEFAULT 0,
-    unidades_faltantes INT NOT NULL DEFAULT 0,
+    unidades_faltantes DECIMAL(12,3) NOT NULL DEFAULT 0,
     monto_faltante DOUBLE NOT NULL DEFAULT 0,
-    unidades_sobrantes INT NOT NULL DEFAULT 0,
+    unidades_sobrantes DECIMAL(12,3) NOT NULL DEFAULT 0,
     monto_sobrante DOUBLE NOT NULL DEFAULT 0,
     INDEX idx_conteo_fecha (fecha)
 );

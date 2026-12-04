@@ -249,7 +249,8 @@ public class ClienteDAO {
                             it.setArticulo(rs.getString("articulo"));
                             it.setCodigo(rs.getString("codigo"));
                             it.setPrecioUnitario(rs.getDouble("precio_unitario"));
-                            it.setCantidad(rs.getInt("cantidad"));
+                            it.setCantidad(rs.getDouble("cantidad"));
+                            it.setPorPeso(rs.getBoolean("por_peso"));
                             it.setSubtotal(rs.getDouble("subtotal"));
                             m.getItems().add(it);
                         }

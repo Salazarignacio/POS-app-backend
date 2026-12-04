@@ -27,9 +27,9 @@ public class StockMovimiento {
     private String codigo;
     private String articulo;
     private String tipo;
-    private Integer cantidad;
-    private Integer stockAntes;
-    private Integer stockDespues;
+    private Double cantidad;
+    private Double stockAntes;
+    private Double stockDespues;
     private Double precioAntes;
     private Double precioDespues;
     private String usuario;
@@ -85,27 +85,27 @@ public class StockMovimiento {
         this.tipo = tipo;
     }
 
-    public Integer getCantidad() {
+    public Double getCantidad() {
         return cantidad;
     }
 
-    public void setCantidad(Integer cantidad) {
+    public void setCantidad(Double cantidad) {
         this.cantidad = cantidad;
     }
 
-    public Integer getStockAntes() {
+    public Double getStockAntes() {
         return stockAntes;
     }
 
-    public void setStockAntes(Integer stockAntes) {
+    public void setStockAntes(Double stockAntes) {
         this.stockAntes = stockAntes;
     }
 
-    public Integer getStockDespues() {
+    public Double getStockDespues() {
         return stockDespues;
     }
 
-    public void setStockDespues(Integer stockDespues) {
+    public void setStockDespues(Double stockDespues) {
         this.stockDespues = stockDespues;
     }
 

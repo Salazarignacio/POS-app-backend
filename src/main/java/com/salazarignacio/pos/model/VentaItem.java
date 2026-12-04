@@ -13,7 +13,10 @@ public class VentaItem {
     private Double precioUnitario;
     // Precio de lista del producto al momento de la venta (lo pone el servidor)
     private Double precioLista;
-    private Integer cantidad;
+    // Cantidad: unidades, o kilos si el producto se vende por peso
+    private Double cantidad;
+    // Se vendió por kilo (lo pone el servidor según el producto): precioUnitario es el precio por kilo
+    private Boolean porPeso;
     private Double subtotal;
 
     public VentaItem() {
@@ -59,11 +62,11 @@ public class VentaItem {
         this.precioUnitario = precioUnitario;
     }
 
-    public Integer getCantidad() {
+    public Double getCantidad() {
         return cantidad;
     }
 
-    public void setCantidad(Integer cantidad) {
+    public void setCantidad(Double cantidad) {
         this.cantidad = cantidad;
     }
 
@@ -81,5 +84,13 @@ public class VentaItem {
 
     public void setPrecioLista(Double precioLista) {
         this.precioLista = precioLista;
+    }
+
+    public Boolean getPorPeso() {
+        return porPeso;
+    }
+
+    public void setPorPeso(Boolean porPeso) {
+        this.porPeso = porPeso;
     }
 }
