@@ -71,6 +71,24 @@ public class Comprobante {
         return String.format("%03d", tipo);
     }
 
+    /**
+     * Observaciones con que ARCA autorizó el comprobante (por ejemplo, la 10217 sobre el crédito fiscal), sin el
+     * código: van impresas en la factura. En uno no autorizado, el campo error es el motivo y no se imprime.
+     */
+    public List<String> getLeyendas() {
+        if (!AUTORIZADO.equals(estado) || error == null || error.isBlank()) {
+            return List.of();
+        }
+        List<String> r = new ArrayList<>();
+        for (String m : error.split("; ")) {
+            String texto = m.replaceFirst("^\\d+: ", "").trim();
+            if (!texto.isEmpty()) {
+                r.add(texto);
+            }
+        }
+        return r;
+    }
+
     /** Dirección del código QR que va impreso (RG 4892). Solo si está autorizado. */
     public String getQr() {
         if (!AUTORIZADO.equals(estado) || cae == null || numero == null || fecha == null) {
