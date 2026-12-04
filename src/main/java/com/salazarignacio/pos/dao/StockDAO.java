@@ -85,16 +85,54 @@ public class StockDAO {
 
     /**
      * El stock puede quedar negativo: si se vende más de lo que dice el sistema, el número negativo muestra
-     * el faltante en vez de taparlo con 0. Si la columna se creó sin signo, se cambia.
+     * el faltante en vez de taparlo con 0. Si la columna se creó sin signo, se cambia, y si una base vieja
+     * tiene una restricción CHECK sobre el stock (por ejemplo {@code CHECK (stock >= 0)}), se quita: si no,
+     * la base rechaza la venta entera de un producto sin stock.
      */
     private static void permitirStockNegativo(Statement stmt) throws SQLException {
+        boolean sinSigno;
         try (ResultSet rs = stmt.executeQuery("SELECT COLUMN_TYPE FROM information_schema.COLUMNS"
                 + " WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'producto' AND COLUMN_NAME = 'stock'")) {
-            if (!rs.next() || !rs.getString(1).toLowerCase().contains("unsigned")) {
+            if (!rs.next()) {
                 return;
+            }
+            sinSigno = rs.getString(1).toLowerCase().contains("unsigned");
+        }
+        List<String> checks = checksDelStock(stmt);
+        if (!sinSigno && checks.isEmpty()) {
+            return;
+        }
+        for (String nombre : checks) {
+            try {
+                // MySQL 8 y los CHECK de tabla de MariaDB
+                stmt.execute("ALTER TABLE producto DROP CONSTRAINT `" + nombre.replace("`", "``") + "`");
+            } catch (SQLException e) {
+                // MariaDB: un CHECK escrito junto a la columna no se borra por nombre; se va al redefinirla (abajo)
             }
         }
         stmt.execute("ALTER TABLE producto MODIFY COLUMN stock INT NOT NULL DEFAULT 0");
+    }
+
+    /** Nombres de las restricciones CHECK de la tabla producto que mencionan la columna stock. */
+    private static List<String> checksDelStock(Statement stmt) {
+        List<String> nombres = new ArrayList<>();
+        String sql = "SELECT tc.CONSTRAINT_NAME, cc.CHECK_CLAUSE"
+                + " FROM information_schema.TABLE_CONSTRAINTS tc"
+                + " JOIN information_schema.CHECK_CONSTRAINTS cc"
+                + " ON cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA AND cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME"
+                + " WHERE tc.TABLE_SCHEMA = DATABASE() AND tc.TABLE_NAME = 'producto'"
+                + " AND tc.CONSTRAINT_TYPE = 'CHECK'";
+        try (ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                String clausula = rs.getString(2);
+                if (clausula != null && clausula.toLowerCase().matches("(?s).*\\bstock\\b.*")) {
+                    nombres.add(rs.getString(1));
+                }
+            }
+        } catch (SQLException e) {
+            // Bases sin CHECK_CONSTRAINTS (MySQL anterior a 8.0.16): ahí los CHECK no se aplican, no hay nada que quitar
+        }
+        return nombres;
     }
 
     // ----- Piezas que usan otras transacciones (venta) -----
