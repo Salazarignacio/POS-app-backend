@@ -108,6 +108,9 @@ class SeguridadTest {
     @MockBean
     private com.salazarignacio.pos.service.DevolucionService devolucionService;
 
+    @MockBean
+    private com.salazarignacio.pos.service.ImportacionService importacionService;
+
     private static final String HASH_CAJA = new BCryptPasswordEncoder().encode("clave-caja");
 
     private static final String PRODUCTO = "{\"codigo\":\"123\",\"articulo\":\"Yerba\",\"precio\":1500}";
@@ -210,6 +213,28 @@ class SeguridadTest {
                         .content("{\"usuario\":\"marta\",\"contrasena\":\"clave-caja\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.usuario").value("marta"));
+    }
+
+    @Test
+    void importarUnaListaSigueElPermisoDeEditarProductos() throws Exception {
+        String lista = "{\"proveedorId\":1,\"productos\":[{\"codigo\":\"779\",\"articulo\":\"Yerba\",\"precio\":1500}]}";
+        when(importacionService.importar(any(), eq("marta")))
+                .thenReturn(new com.salazarignacio.pos.model.ImportacionProductos.Resultado(1, 0, 0));
+
+        cajeroEnLaBase(true);
+        mvc.perform(post("/api/productos/importar").header("Authorization", "Bearer " + token("juan", "clave-caja"))
+                        .contentType(MediaType.APPLICATION_JSON).content(lista))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.codigo").value("SIN_PERMISO"));
+
+        encargadaEnLaBase();
+        mvc.perform(post("/api/productos/importar").header("Authorization", "Bearer " + token("marta", "clave-caja"))
+                        .contentType(MediaType.APPLICATION_JSON).content(lista))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.creados").value(1));
+
+        mvc.perform(post("/api/productos/importar").contentType(MediaType.APPLICATION_JSON).content(lista))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test

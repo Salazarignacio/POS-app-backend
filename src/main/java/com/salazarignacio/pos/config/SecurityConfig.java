@@ -144,7 +144,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/proveedores").access(permiso.apply(Accion.PROVEEDOR_CREAR))
                         .requestMatchers(HttpMethod.PUT, "/api/proveedores/**").access(permiso.apply(Accion.PROVEEDOR_EDITAR))
                         .requestMatchers(HttpMethod.DELETE, "/api/proveedores/**").access(permiso.apply(Accion.PROVEEDOR_EDITAR))
-                        .requestMatchers(HttpMethod.POST, "/api/productos").access(permiso.apply(Accion.PRODUCTO_EDITAR))
+                        .requestMatchers(HttpMethod.POST, "/api/productos", "/api/productos/importar").access(permiso.apply(Accion.PRODUCTO_EDITAR))
                         .requestMatchers(HttpMethod.PUT, "/api/productos/**").access(permiso.apply(Accion.PRODUCTO_EDITAR))
                         .requestMatchers(HttpMethod.DELETE, "/api/productos/**").access(permiso.apply(Accion.PRODUCTO_BORRAR))
                         .anyRequest().hasRole(ADMIN))

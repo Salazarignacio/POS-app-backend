@@ -1,13 +1,20 @@
 package com.salazarignacio.pos.dao;
 
+import com.salazarignacio.pos.arca.Fiscal;
+import com.salazarignacio.pos.model.ImportacionProductos;
 import com.salazarignacio.pos.model.Producto;
+import com.salazarignacio.pos.model.StockMovimiento;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Repository;
@@ -317,6 +324,129 @@ public class ProductoDAO implements GenericDAO<Producto> {
         } catch (SQLException e) {
             throw new SQLException("Error al filtrar productos: " + e.getMessage(), e);
         }
+    }
+
+
+    // ----- Importar la lista de un proveedor -----
+
+    private record Existente(long id, String articulo, double precio, double stock) {
+    }
+
+    /**
+     * Carga los productos de una lista en una sola transacción (todo o nada). Por código: los que no existen
+     * se crean con stock 0 y el proveedor elegido; a los que existen solo se les cambia el precio. Cada alta
+     * y cada cambio de precio queda en el registro de movimientos de stock, como una edición a mano.
+     */
+    public ImportacionProductos.Resultado importar(List<ImportacionProductos.Renglon> renglones, Long proveedorId,
+            String usuario, LocalDateTime fecha) throws SQLException {
+        try (Connection conn = dataSource.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                if (proveedorId != null && !existeProveedor(conn, proveedorId)) {
+                    throw new IllegalArgumentException("El proveedor elegido no existe");
+                }
+                Map<String, Existente> existentes = existentes(conn, renglones);
+                int creados = 0;
+                int actualizados = 0;
+                int iguales = 0;
+                String alta = "INSERT INTO producto (articulo, categoria, precio, stock, codigo, proveedor_id, por_peso, iva)"
+                        + " VALUES (?, ?, ?, 0, ?, ?, FALSE, ?)";
+                try (PreparedStatement insertar = conn.prepareStatement(alta, Statement.RETURN_GENERATED_KEYS);
+                        PreparedStatement cambiarPrecio = conn.prepareStatement("UPDATE producto SET precio = ? WHERE id = ?")) {
+                    for (ImportacionProductos.Renglon r : renglones) {
+                        Existente e = existentes.get(r.getCodigo().toLowerCase(Locale.ROOT));
+                        if (e == null) {
+                            insertar.setString(1, r.getArticulo());
+                            insertar.setString(2, r.getCategoria());
+                            insertar.setDouble(3, r.getPrecio());
+                            insertar.setString(4, r.getCodigo());
+                            if (proveedorId != null) {
+                                insertar.setLong(5, proveedorId);
+                            } else {
+                                insertar.setNull(5, java.sql.Types.BIGINT);
+                            }
+                            insertar.setDouble(6, Fiscal.IVA_POR_DEFECTO);
+                            insertar.executeUpdate();
+                            long id;
+                            try (ResultSet keys = insertar.getGeneratedKeys()) {
+                                keys.next();
+                                id = keys.getLong(1);
+                            }
+                            StockMovimiento m = movimiento(fecha, id, r.getCodigo(), r.getArticulo(), StockMovimiento.ALTA, usuario);
+                            m.setStockAntes(0.0);
+                            m.setStockDespues(0.0);
+                            m.setPrecioDespues(r.getPrecio());
+                            StockDAO.insertar(conn, m);
+                            creados++;
+                        } else if (Math.abs(e.precio() - r.getPrecio()) < 0.005) {
+                            iguales++;
+                        } else {
+                            cambiarPrecio.setDouble(1, r.getPrecio());
+                            cambiarPrecio.setLong(2, e.id());
+                            cambiarPrecio.executeUpdate();
+                            StockMovimiento m = movimiento(fecha, e.id(), r.getCodigo(), e.articulo(), StockMovimiento.EDICION, usuario);
+                            m.setStockAntes(e.stock());
+                            m.setStockDespues(e.stock());
+                            m.setPrecioAntes(e.precio());
+                            m.setPrecioDespues(r.getPrecio());
+                            StockDAO.insertar(conn, m);
+                            actualizados++;
+                        }
+                    }
+                }
+                conn.commit();
+                return new ImportacionProductos.Resultado(creados, actualizados, iguales);
+            } catch (SQLException | RuntimeException ex) {
+                conn.rollback();
+                throw ex;
+            }
+        }
+    }
+
+    private static StockMovimiento movimiento(LocalDateTime fecha, long productoId, String codigo, String articulo,
+            String tipo, String usuario) {
+        StockMovimiento m = new StockMovimiento();
+        m.setFecha(fecha);
+        m.setProductoId(productoId);
+        m.setCodigo(codigo);
+        m.setArticulo(articulo);
+        m.setTipo(tipo);
+        m.setCantidad(0.0);
+        m.setUsuario(usuario);
+        m.setNota("Lista de proveedor");
+        return m;
+    }
+
+    private static boolean existeProveedor(Connection conn, long id) throws SQLException {
+        try (PreparedStatement stmt = conn.prepareStatement("SELECT 1 FROM proveedor WHERE id = ?")) {
+            stmt.setLong(1, id);
+            try (ResultSet rs = stmt.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    /** Los productos que ya existen con esos códigos (de a 500 por consulta), bloqueados hasta terminar. */
+    private static Map<String, Existente> existentes(Connection conn, List<ImportacionProductos.Renglon> renglones)
+            throws SQLException {
+        Map<String, Existente> mapa = new HashMap<>();
+        for (int desde = 0; desde < renglones.size(); desde += 500) {
+            List<ImportacionProductos.Renglon> parte = renglones.subList(desde, Math.min(desde + 500, renglones.size()));
+            String sql = "SELECT id, codigo, articulo, precio, stock FROM producto WHERE codigo IN ("
+                    + String.join(",", java.util.Collections.nCopies(parte.size(), "?")) + ") FOR UPDATE";
+            try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+                for (int i = 0; i < parte.size(); i++) {
+                    stmt.setString(i + 1, parte.get(i).getCodigo());
+                }
+                try (ResultSet rs = stmt.executeQuery()) {
+                    while (rs.next()) {
+                        mapa.put(rs.getString("codigo").toLowerCase(Locale.ROOT), new Existente(rs.getLong("id"),
+                                rs.getString("articulo"), rs.getDouble("precio"), rs.getDouble("stock")));
+                    }
+                }
+            }
+        }
+        return mapa;
     }
 
 }

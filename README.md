@@ -264,6 +264,7 @@ La API queda en `http://localhost:8080`.
 | GET | `/api/productos/codigo/{code}` | Búsqueda parcial por código, nombre o categoría |
 | GET | `/api/productos/filtrar?articulo=&categoria=&codigo=&proveedorId=` | Filtro combinado |
 | POST | `/api/productos` | Crear un producto |
+| POST | `/api/productos/importar` | Cargar la lista de un proveedor (`{ proveedorId, productos: [{ fila, codigo, articulo, categoria, precio }] }`, hasta 20.000): crea los que no existen (stock 0) y a los que existen por código les cambia **solo el precio**. Todo o nada: si una fila tiene un problema no se guarda ninguna y el error dice cuáles corregir. Responde `{ creados, actualizados, sinCambios }`. Mismo permiso que crear productos |
 | PUT | `/api/productos/{id}` | Actualizar un producto (si se envía `porcentaje`, aplica ese aumento al precio y redondea a múltiplos de $50) |
 | DELETE | `/api/productos/{id}` | Eliminar un producto |
 
