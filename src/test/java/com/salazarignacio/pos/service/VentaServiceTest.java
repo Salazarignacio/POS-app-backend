@@ -314,6 +314,15 @@ class VentaServiceTest {
     }
 
     @Test
+    void elMotivoDeLoQueNoEstaEnElCatalogoDiceElPrecioYLaCantidad() throws Exception {
+        when(autorizacionService.usar(any(), any(), any())).thenThrow(new AutorizacionRequeridaException("x"));
+        Venta v = venta(item("Papitas embolsadas", 1500, 2), item("Caramelo", 50.5, 1));
+        assertThatThrownBy(() -> ventaService.registrar(v, "CAJERO")).isInstanceOf(AutorizacionRequeridaException.class);
+        verify(autorizacionService).usar(any(), org.mockito.ArgumentMatchers.contains(
+                "Papitas embolsadas a $1500 (2 u.), Caramelo a $50"), any());
+    }
+
+    @Test
     void conAutorizacionValidaSeGuardaQuienAutorizo() throws Exception {
         when(ventaDAO.preciosDeLista(any())).thenReturn(java.util.Map.of(1L, 1000.0));
         when(autorizacionService.usar(eq("firma"), any(), any())).thenReturn("duena");

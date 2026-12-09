@@ -214,7 +214,9 @@ public class VentaService {
             Double precioLista = item.getProductoId() == null ? null : lista.get(item.getProductoId());
             item.setPrecioLista(precioLista);
             if (precioLista == null) {
-                fuera.add(item.getArticulo());
+                // Con precio y cantidad: quien autoriza decide sobre el importe, no solo sobre el nombre
+                fuera.add(item.getArticulo() + " a $" + formato(item.getPrecioUnitario())
+                        + (item.getCantidad() == 1 ? "" : " (" + formato(item.getCantidad()) + " u.)"));
             } else if (item.getPrecioUnitario() < precioLista - 0.005) {
                 rebajas.add(item.getArticulo() + " a $" + formato(item.getPrecioUnitario())
                         + " (lista $" + formato(precioLista) + ")");
