@@ -52,7 +52,7 @@ public class TurnoController {
                     .body(Map.of("codigo", CajaCerradaException.CODIGO, "error", e.getMessage()));
         } catch (AutorizacionRequeridaException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(Map.of("codigo", AutorizacionRequeridaException.CODIGO, "error", e.getMessage()));
+                    .body(e.cuerpo());
         } catch (SinPermisoException e) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(Map.of("codigo", SinPermisoException.CODIGO, "error", e.getMessage()));

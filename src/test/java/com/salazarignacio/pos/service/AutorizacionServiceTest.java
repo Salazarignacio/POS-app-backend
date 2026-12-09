@@ -27,7 +27,7 @@ class AutorizacionServiceTest {
 
     @Test
     void unaAutorizacionSirveParaUnaSolaOperacion() {
-        String a = servicio.emitir("marta");
+        String a = servicio.emitir("marta", "retiro");
         assertThat(servicio.usar(a, "retiro", quien -> true)).isEqualTo("marta");
         assertThatThrownBy(() -> servicio.usar(a, "retiro", quien -> true))
                 .isInstanceOf(AutorizacionRequeridaException.class)
@@ -36,13 +36,30 @@ class AutorizacionServiceTest {
 
     @Test
     void siQuienAutorizoNoPuedeNoSeGastaLaAutorizacion() {
-        String a = servicio.emitir("pedro");
+        String a = servicio.emitir("pedro", "retiro de $5000");
         assertThatThrownBy(() -> servicio.usar(a, "retiro de $5000", quien -> false))
                 .isInstanceOf(AutorizacionRequeridaException.class)
                 .hasMessageContaining("pedro no puede autorizar esto")
                 .hasMessageContaining("retiro de $5000");
-        // Sigue sirviendo para algo que sí puede autorizar
-        assertThat(servicio.usar(a, "otra cosa", quien -> true)).isEqualTo("pedro");
+        // Si después le dan el permiso, sigue sirviendo para esa operación
+        assertThat(servicio.usar(a, "retiro de $5000", quien -> true)).isEqualTo("pedro");
+    }
+
+    @Test
+    void laAutorizacionSoloSirveParaLaOperacionQueSeAutorizo() {
+        String a = servicio.emitir("marta", "Hace falta autorización: retiro de $100.");
+        assertThatThrownBy(() -> servicio.usar(a, "Hace falta autorización: retiro de $90000.", quien -> true))
+                .isInstanceOf(AutorizacionRequeridaException.class)
+                .hasMessageContaining("era para otra operación")
+                .satisfies(e -> assertThat(((AutorizacionRequeridaException) e).getMotivo())
+                        .isEqualTo("Hace falta autorización: retiro de $90000."));
+        // No se gastó: sirve para la operación que sí se autorizó
+        assertThat(servicio.usar(a, "Hace falta autorización: retiro de $100.", quien -> true)).isEqualTo("marta");
+    }
+
+    @Test
+    void sinOperacionNoSeEmite() {
+        assertThatThrownBy(() -> servicio.emitir("marta", " ")).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

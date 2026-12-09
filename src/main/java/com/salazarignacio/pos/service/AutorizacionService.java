@@ -30,6 +30,8 @@ public class AutorizacionService {
 
     public static final String CLAIM_TIPO = "tipo";
     public static final String TIPO = "autorizacion";
+    /** La operación para la que se dio (el motivo que vio quien autorizó): no sirve para otra. */
+    public static final String CLAIM_MOTIVO = "motivo";
     private static final Duration DURACION = Duration.ofMinutes(10);
 
     private final JwtEncoder encoder;
@@ -46,14 +48,21 @@ public class AutorizacionService {
         return TIPO.equals(jwt.getClaimAsString(CLAIM_TIPO));
     }
 
-    /** Emite una autorización a nombre de quien autoriza (ya validado con su contraseña). */
-    public String emitir(String quienAutoriza) {
+    /**
+     * Emite una autorización a nombre de quien autoriza (ya validado con su contraseña), para una sola operación:
+     * la del motivo que se le mostró. Así no se puede pedir para un retiro de $100 y usarla para uno de $90.000.
+     */
+    public String emitir(String quienAutoriza, String motivo) {
+        if (motivo == null || motivo.isBlank()) {
+            throw new IllegalArgumentException("Falta la operación a autorizar");
+        }
         Instant ahora = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .id(UUID.randomUUID().toString())
                 .issuer("pos-api")
                 .subject(quienAutoriza)
                 .claim(CLAIM_TIPO, TIPO)
+                .claim(CLAIM_MOTIVO, motivo)
                 .issuedAt(ahora)
                 .expiresAt(ahora.plus(DURACION))
                 .build();
@@ -68,30 +77,33 @@ public class AutorizacionService {
      */
     public String usar(String autorizacion, String motivo, Predicate<String> puedeAutorizar) {
         if (autorizacion == null || autorizacion.isBlank()) {
-            throw new AutorizacionRequeridaException(motivo);
+            throw new AutorizacionRequeridaException(motivo, motivo);
         }
         Jwt jwt;
         try {
             jwt = decoder.decode(autorizacion);
         } catch (JwtException e) {
-            throw new AutorizacionRequeridaException("La autorización venció o no es válida. " + motivo);
+            throw new AutorizacionRequeridaException("La autorización venció o no es válida. " + motivo, motivo);
         }
         if (!esAutorizacion(jwt) || jwt.getId() == null) {
-            throw new AutorizacionRequeridaException(motivo);
+            throw new AutorizacionRequeridaException(motivo, motivo);
         }
         if (usadas.containsKey(jwt.getId())) {
-            throw new AutorizacionRequeridaException("Esa autorización ya se usó. " + motivo);
+            throw new AutorizacionRequeridaException("Esa autorización ya se usó. " + motivo, motivo);
+        }
+        if (!motivo.equals(jwt.getClaimAsString(CLAIM_MOTIVO))) {
+            throw new AutorizacionRequeridaException("Esa autorización era para otra operación. " + motivo, motivo);
         }
         String quien = jwt.getSubject();
         if (!puedeAutorizar.test(quien)) {
             throw new AutorizacionRequeridaException(
-                    quien + " no puede autorizar esto: tiene que hacerlo un administrador. " + motivo);
+                    quien + " no puede autorizar esto: tiene que hacerlo un administrador. " + motivo, motivo);
         }
         limpiarVencidas();
         Instant vence = jwt.getExpiresAt() == null ? Instant.now().plus(DURACION) : jwt.getExpiresAt();
         // putIfAbsent: si llegan dos pedidos a la vez con la misma autorización, solo uno la usa
         if (usadas.putIfAbsent(jwt.getId(), vence) != null) {
-            throw new AutorizacionRequeridaException("Esa autorización ya se usó. " + motivo);
+            throw new AutorizacionRequeridaException("Esa autorización ya se usó. " + motivo, motivo);
         }
         return quien;
     }

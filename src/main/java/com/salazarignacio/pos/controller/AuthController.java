@@ -32,12 +32,17 @@ public class AuthController {
 
     public record LoginRequest(String usuario, String contrasena) {}
 
+    /** motivo: la operación a autorizar, tal como la mandó el servidor en el 409 (campo "motivo"). */
+    public record AutorizarRequest(String usuario, String contrasena, String motivo) {}
+
     private final AuthenticationManager authManager;
     private final JwtEncoder jwtEncoder;
     private final Duration duracion;
-    // Frena a quien intente adivinar la contraseña: 5 intentos por minuto por IP
+    // Frena a quien intente adivinar la contraseña: 5 intentos por minuto por IP, y 10 contraseñas
+    // equivocadas por minuto para un mismo usuario (frena aunque los intentos lleguen desde distintas IP)
     private final LimiteDeUso intentos = new LimiteDeUso(5);
     private final LimiteDeUso intentosAutorizar = new LimiteDeUso(5);
+    private final LimiteDeUso fallosPorUsuario = new LimiteDeUso(10);
     private final AutorizacionService autorizacionService;
     private final PermisoService permisos;
 
@@ -54,7 +59,8 @@ public class AuthController {
     /** Valida usuario y contraseña y devuelve un token JWT para mandar en el header Authorization. */
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody LoginRequest req, HttpServletRequest request) {
-        if (!intentos.permitir(LimiteDeUso.ipDe(request))) {
+        if (!intentos.permitir(LimiteDeUso.ipDe(request))
+                || (req != null && fallosPorUsuario.agotado(claveDeUsuario(req.usuario())))) {
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                     .body(Map.of("error", "Demasiados intentos. Esperá un minuto y probá de nuevo."));
         }
@@ -69,6 +75,7 @@ public class AuthController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("error", "Este usuario está desactivado. Pedile al administrador que lo active."));
         } catch (AuthenticationException e) {
+            fallosPorUsuario.permitir(claveDeUsuario(req.usuario()));
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("error", "Usuario o contraseña incorrectos"));
         }
@@ -105,19 +112,24 @@ public class AuthController {
      * No inicia sesión: el cajero sigue siendo el usuario de la caja.
      */
     @PostMapping("/autorizar")
-    public ResponseEntity<?> autorizar(@RequestBody LoginRequest req, HttpServletRequest request) {
-        if (!intentosAutorizar.permitir(LimiteDeUso.ipDe(request))) {
+    public ResponseEntity<?> autorizar(@RequestBody AutorizarRequest req, HttpServletRequest request) {
+        if (!intentosAutorizar.permitir(LimiteDeUso.ipDe(request))
+                || (req != null && fallosPorUsuario.agotado(claveDeUsuario(req.usuario())))) {
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                     .body(Map.of("error", "Demasiados intentos. Esperá un minuto y probá de nuevo."));
         }
         if (req == null || req.usuario() == null || req.contrasena() == null) {
             return ResponseEntity.badRequest().body(Map.of("error", "Faltan usuario o contraseña"));
         }
+        if (req.motivo() == null || req.motivo().isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Falta la operación a autorizar. Actualizá la app (Ctrl+R)."));
+        }
         Authentication quien;
         try {
             quien = authManager.authenticate(
                     new UsernamePasswordAuthenticationToken(req.usuario().trim(), req.contrasena()));
         } catch (AuthenticationException e) {
+            fallosPorUsuario.permitir(claveDeUsuario(req.usuario()));
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("error", "Usuario o contraseña incorrectos"));
         }
@@ -126,7 +138,11 @@ public class AuthController {
                     .body(Map.of("error", "Solo un administrador o encargado puede autorizar"));
         }
         return ResponseEntity.ok(Map.of(
-                "autorizacion", autorizacionService.emitir(quien.getName()),
+                "autorizacion", autorizacionService.emitir(quien.getName(), req.motivo()),
                 "usuario", quien.getName()));
+    }
+
+    private static String claveDeUsuario(String usuario) {
+        return "u:" + (usuario == null ? "" : usuario.trim().toLowerCase(java.util.Locale.ROOT));
     }
 }
