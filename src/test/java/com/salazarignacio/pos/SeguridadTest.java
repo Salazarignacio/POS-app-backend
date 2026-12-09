@@ -57,14 +57,16 @@ import org.springframework.test.web.servlet.MockMvc;
             com.salazarignacio.pos.controller.StockController.class,
             com.salazarignacio.pos.controller.ProveedorController.class,
             com.salazarignacio.pos.controller.NegocioController.class,
-            com.salazarignacio.pos.controller.FacturacionController.class},
+            com.salazarignacio.pos.controller.FacturacionController.class,
+            com.salazarignacio.pos.controller.PermisoController.class},
         properties = {
             "app.auth.username=admin",
             "app.auth.password=clave-de-prueba",
             "app.auth.jwt-secret=clave-jwt-de-prueba-con-mas-de-32-caracteres",
             "app.cors.origins=https://*.vercel.app"
         })
-@Import({SecurityConfig.class, UsuarioService.class, com.salazarignacio.pos.service.AutorizacionService.class})
+@Import({SecurityConfig.class, UsuarioService.class, com.salazarignacio.pos.service.AutorizacionService.class,
+    com.salazarignacio.pos.service.PermisoService.class})
 class SeguridadTest {
 
     @Autowired
@@ -84,6 +86,9 @@ class SeguridadTest {
 
     @MockBean
     private UsuarioDAO usuarioDAO;
+
+    @MockBean
+    private com.salazarignacio.pos.dao.PermisoDAO permisoDAO;
 
     @MockBean
     private TurnoService turnoService;
@@ -142,12 +147,105 @@ class SeguridadTest {
         when(usuarioDAO.leerPorNombre(eq("juan"))).thenReturn(new UsuarioDAO.ConHash(juan, HASH_CAJA));
     }
 
+    /** Simula en la base una encargada "marta". */
+    private void encargadaEnLaBase() throws Exception {
+        Usuario marta = new Usuario();
+        marta.setId(6L);
+        marta.setNombre("marta");
+        marta.setRol(Usuario.ENCARGADO);
+        marta.setActivo(true);
+        when(usuarioDAO.leerPorNombre(eq("marta"))).thenReturn(new UsuarioDAO.ConHash(marta, HASH_CAJA));
+    }
+
+    @Autowired
+    private com.salazarignacio.pos.service.PermisoService permisoService;
+
+    /** Los permisos quedan guardados en memoria entre tests: cada test arranca con los valores por defecto. */
+    @org.junit.jupiter.api.BeforeEach
+    void permisosPorDefecto() {
+        permisoService.restablecer();
+    }
+
+    @Test
+    void laEncargadaEditaProductosYVeVentasPeroNoBorraNiManejaUsuarios() throws Exception {
+        encargadaEnLaBase();
+        when(ventaService.hoy()).thenReturn(java.time.LocalDate.of(2026, 12, 1));
+        String t = token("marta", "clave-caja");
+
+        mvc.perform(post("/api/auth/login").with(ipNueva())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"usuario\":\"marta\",\"contrasena\":\"clave-caja\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rol").value("ENCARGADO"))
+                .andExpect(jsonPath("$.permisos.PRODUCTO_EDITAR.estado").value("PERMITIDO"))
+                .andExpect(jsonPath("$.permisos.PRODUCTO_BORRAR.estado").value("NO"));
+
+        mvc.perform(post("/api/productos").header("Authorization", "Bearer " + t)
+                        .contentType(MediaType.APPLICATION_JSON).content(PRODUCTO))
+                .andExpect(status().isCreated());
+        mvc.perform(get("/api/ventas").header("Authorization", "Bearer " + t))
+                .andExpect(status().isOk());
+        mvc.perform(delete("/api/productos/1").header("Authorization", "Bearer " + t))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.codigo").value("SIN_PERMISO"));
+        mvc.perform(get("/api/usuarios").header("Authorization", "Bearer " + t))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/permisos").header("Authorization", "Bearer " + t))
+                .andExpect(status().isForbidden());
+        mvc.perform(put("/api/negocio").header("Authorization", "Bearer " + t)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"nombre\":\"Otro\"}"))
+                .andExpect(status().isForbidden());
+        // Sus propios permisos sí los puede consultar
+        mvc.perform(get("/api/permisos/mios").header("Authorization", "Bearer " + t))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.permisos.STOCK_ENTRADA.estado").value("PERMITIDO"));
+    }
+
+    @Test
+    void laEncargadaPuedeAutorizarEnLaCaja() throws Exception {
+        cajeroEnLaBase(true);
+        encargadaEnLaBase();
+        mvc.perform(post("/api/auth/autorizar").with(ipNueva()).header("Authorization", "Bearer " + token("juan", "clave-caja"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"usuario\":\"marta\",\"contrasena\":\"clave-caja\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.usuario").value("marta"));
+    }
+
+    @Test
+    void elAdministradorCambiaLosPermisosYValenAlInstante() throws Exception {
+        cajeroEnLaBase(true);
+        String cajero = token("juan", "clave-caja");
+        mvc.perform(post("/api/productos").header("Authorization", "Bearer " + cajero)
+                        .contentType(MediaType.APPLICATION_JSON).content(PRODUCTO))
+                .andExpect(status().isForbidden());
+
+        String cambio = "[{\"rol\":\"CAJERO\",\"accion\":\"PRODUCTO_EDITAR\",\"estado\":\"PERMITIDO\"}]";
+        // Un cajero no puede darse permisos
+        mvc.perform(put("/api/permisos").header("Authorization", "Bearer " + cajero)
+                        .contentType(MediaType.APPLICATION_JSON).content(cambio))
+                .andExpect(status().isForbidden());
+
+        // Lo que la base devuelve después de guardar
+        when(permisoDAO.leerTodos()).thenReturn(List.of(
+                new com.salazarignacio.pos.model.Permiso("CAJERO", "PRODUCTO_EDITAR", "PERMITIDO", null)));
+        mvc.perform(put("/api/permisos").header("Authorization", "Bearer " + token())
+                        .contentType(MediaType.APPLICATION_JSON).content(cambio))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.accion == 'PRODUCTO_EDITAR')].CAJERO.estado").value("PERMITIDO"));
+        verify(permisoDAO).guardar(any());
+
+        mvc.perform(post("/api/productos").header("Authorization", "Bearer " + cajero)
+                        .contentType(MediaType.APPLICATION_JSON).content(PRODUCTO))
+                .andExpect(status().isCreated());
+    }
+
     private static final String VENTA = "{\"items\":[{\"articulo\":\"Pan\",\"precioUnitario\":1000,\"cantidad\":1}]}";
 
     @Test
     void elCajeroVendePeroNoEditaProductosNiVeUsuarios() throws Exception {
         cajeroEnLaBase(true);
-        when(ventaService.registrar(any(), anyBoolean())).thenAnswer(inv -> inv.getArgument(0));
+        when(ventaService.registrar(any(), any())).thenAnswer(inv -> inv.getArgument(0));
 
         mvc.perform(post("/api/auth/login").with(ipNueva())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -194,14 +292,17 @@ class SeguridadTest {
     }
 
     @Test
-    void soloUnAdministradorAnulaVentasYVeElEstadoDeLaFacturacion() throws Exception {
+    void elCajeroPideAnularConAutorizacionYSoloElAdministradorVeLaFacturacion() throws Exception {
         cajeroEnLaBase(true);
         String cajero = token("juan", "clave-caja");
         String motivo = "{\"motivo\":\"cambio\"}";
 
+        // La anulación llega al servicio con el rol y la autorización: ahí se decide si hace falta
         mvc.perform(post("/api/ventas/5/anular").header("Authorization", "Bearer " + cajero)
-                        .contentType(MediaType.APPLICATION_JSON).content(motivo))
-                .andExpect(status().isForbidden());
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"motivo\":\"cambio\",\"autorizacion\":\"firma\"}"))
+                .andExpect(status().isOk());
+        verify(devolucionService).anular(5L, "cambio", "juan", "CAJERO", "firma");
         mvc.perform(get("/api/facturacion/estado").header("Authorization", "Bearer " + cajero))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/facturacion/estado"))
@@ -218,7 +319,7 @@ class SeguridadTest {
         mvc.perform(post("/api/ventas/5/anular").header("Authorization", "Bearer " + admin)
                         .contentType(MediaType.APPLICATION_JSON).content(motivo))
                 .andExpect(status().isOk());
-        verify(devolucionService).anular(5L, "cambio", "admin");
+        verify(devolucionService).anular(5L, "cambio", "admin", "ADMIN", null);
         mvc.perform(get("/api/facturacion/estado").header("Authorization", "Bearer " + admin))
                 .andExpect(status().isOk());
     }
@@ -230,7 +331,7 @@ class SeguridadTest {
                         .contentType(MediaType.APPLICATION_JSON).content(VENTA))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().string(containsString("CUIT")));
-        verify(ventaService, org.mockito.Mockito.never()).registrar(any(), anyBoolean());
+        verify(ventaService, org.mockito.Mockito.never()).registrar(any(), any());
     }
 
     @Test
@@ -336,7 +437,7 @@ class SeguridadTest {
 
     @Test
     void sinAutorizacionLaVentaDevuelve409ConCodigo() throws Exception {
-        when(ventaService.registrar(any(), anyBoolean()))
+        when(ventaService.registrar(any(), any()))
                 .thenThrow(new com.salazarignacio.pos.service.AutorizacionRequeridaException("Falta autorizar"));
         mvc.perform(post("/api/ventas").header("Authorization", "Bearer " + token())
                         .contentType(MediaType.APPLICATION_JSON).content(VENTA))
@@ -361,7 +462,7 @@ class SeguridadTest {
 
     @Test
     void conSesionSePuedeVender() throws Exception {
-        when(ventaService.registrar(any(), anyBoolean())).thenAnswer(inv -> {
+        when(ventaService.registrar(any(), any())).thenAnswer(inv -> {
             Venta v = inv.getArgument(0);
             v.setId(10L);
             return v;
@@ -497,7 +598,7 @@ class SeguridadTest {
 
     @Test
     void venderSinCajaAbiertaDevuelve409ConCodigo() throws Exception {
-        when(ventaService.registrar(any(), anyBoolean())).thenThrow(new com.salazarignacio.pos.service.CajaCerradaException());
+        when(ventaService.registrar(any(), any())).thenThrow(new com.salazarignacio.pos.service.CajaCerradaException());
         mvc.perform(post("/api/ventas").header("Authorization", "Bearer " + token())
                         .contentType(MediaType.APPLICATION_JSON).content(VENTA))
                 .andExpect(status().isConflict())

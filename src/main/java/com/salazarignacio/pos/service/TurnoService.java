@@ -1,6 +1,7 @@
 package com.salazarignacio.pos.service;
 
 import com.salazarignacio.pos.dao.TurnoDAO;
+import com.salazarignacio.pos.model.Accion;
 import com.salazarignacio.pos.model.CajaMovimiento;
 import com.salazarignacio.pos.model.MedioPago;
 import com.salazarignacio.pos.model.Turno;
@@ -25,11 +26,11 @@ public class TurnoService {
     private static final ZoneId ZONA = ZoneId.of("America/Argentina/Buenos_Aires");
 
     private final TurnoDAO dao;
-    private final AutorizacionService autorizacionService;
+    private final PermisoService permisos;
 
-    public TurnoService(TurnoDAO dao, AutorizacionService autorizacionService) {
+    public TurnoService(TurnoDAO dao, PermisoService permisos) {
         this.dao = dao;
-        this.autorizacionService = autorizacionService;
+        this.permisos = permisos;
     }
 
     /** Turno abierto del usuario con su resumen, o null si no tiene la caja abierta. */
@@ -63,10 +64,10 @@ public class TurnoService {
 
     /**
      * Retiro o ingreso de efectivo en el turno abierto del usuario.
-     * Un cajero necesita la autorización de un administrador para retirar (si no, un retiro inventado
-     * taparía la plata que falta). Ingresar efectivo no necesita autorización.
+     * Retirar depende de los permisos del rol (puede pedir autorización, o tenerla hasta un tope): si no,
+     * un retiro inventado taparía la plata que falta. Ingresar efectivo no necesita autorización.
      */
-    public Turno registrarMovimiento(String usuario, CajaMovimiento datos, boolean esAdmin) {
+    public Turno registrarMovimiento(String usuario, CajaMovimiento datos, String rol) {
         if (datos == null || datos.getMonto() == null || datos.getMonto() <= 0) {
             throw new IllegalArgumentException("El monto tiene que ser mayor a cero");
         }
@@ -75,9 +76,11 @@ public class TurnoService {
             throw new IllegalArgumentException("El movimiento tiene que ser RETIRO o INGRESO");
         }
         String autorizadoPor = null;
-        if (tipo.equals(CajaMovimiento.RETIRO) && !esAdmin) {
-            autorizadoPor = autorizacionService.validar(datos.getAutorizacion(),
-                    "Un administrador tiene que autorizar el retiro de efectivo.");
+        if (tipo.equals(CajaMovimiento.RETIRO)) {
+            double monto = redondear(datos.getMonto());
+            autorizadoPor = permisos.exigir(rol, datos.getAutorizacion(), new PermisoService.Requisito(
+                    Accion.CAJA_RETIRO, monto, "retiro de $" + (monto == Math.rint(monto)
+                            ? String.valueOf((long) monto) : String.format("%.2f", monto))));
         }
         try {
             Turno t = dao.abiertoDe(usuario);

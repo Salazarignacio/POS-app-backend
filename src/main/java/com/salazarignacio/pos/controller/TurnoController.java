@@ -2,7 +2,10 @@ package com.salazarignacio.pos.controller;
 
 import com.salazarignacio.pos.config.SecurityConfig;
 import com.salazarignacio.pos.model.CajaMovimiento;
+import com.salazarignacio.pos.model.Accion;
 import com.salazarignacio.pos.service.AutorizacionRequeridaException;
+import com.salazarignacio.pos.service.PermisoService;
+import com.salazarignacio.pos.service.SinPermisoException;
 import com.salazarignacio.pos.model.Turno;
 import com.salazarignacio.pos.service.CajaCerradaException;
 import com.salazarignacio.pos.service.TurnoService;
@@ -23,7 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Caja por turnos. "actual" es siempre la caja del usuario que hace el pedido.
- * Listar las cajas de todos y cerrar la de otro es solo para administradores (ver SecurityConfig).
+ * Listar las cajas de todos y cerrar la de otro depende de los permisos (ver SecurityConfig).
  */
 @RestController
 @RequestMapping("/api/turnos")
@@ -33,9 +36,11 @@ public class TurnoController {
     public record MontoRequest(Double monto, String nota) {}
 
     private final TurnoService turnoService;
+    private final PermisoService permisos;
 
-    public TurnoController(TurnoService turnoService) {
+    public TurnoController(TurnoService turnoService, PermisoService permisos) {
         this.turnoService = turnoService;
+        this.permisos = permisos;
     }
 
     private ResponseEntity<?> responder(HttpStatus ok, Supplier<Object> accion) {
@@ -48,6 +53,9 @@ public class TurnoController {
         } catch (AutorizacionRequeridaException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(Map.of("codigo", AutorizacionRequeridaException.CODIGO, "error", e.getMessage()));
+        } catch (SinPermisoException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("codigo", SinPermisoException.CODIGO, "error", e.getMessage()));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(e.getMessage());
         } catch (RuntimeException e) {
@@ -55,11 +63,14 @@ public class TurnoController {
         }
     }
 
-    /** Un cajero ve su caja "a ciegas": sin efectivo esperado, totales ni diferencia. */
-    private static Supplier<Object> paraQuien(Authentication auth, Supplier<Turno> accion) {
+    /**
+     * Salvo que tenga el permiso CAJA_VER_ESPERADO, cada uno ve su caja "a ciegas": sin efectivo esperado,
+     * totales ni diferencia (el administrador siempre la ve completa).
+     */
+    private Supplier<Object> paraQuien(Authentication auth, Supplier<Turno> accion) {
         return () -> {
             Turno t = accion.get();
-            return t == null || SecurityConfig.esAdmin(auth) ? t : t.ciego();
+            return t == null || permisos.permitido(SecurityConfig.rolDe(auth), Accion.CAJA_VER_ESPERADO) ? t : t.ciego();
         };
     }
 
@@ -78,7 +89,7 @@ public class TurnoController {
     @PostMapping("/actual/movimientos")
     public ResponseEntity<?> movimiento(@RequestBody CajaMovimiento mov, Authentication auth) {
         return responder(HttpStatus.CREATED, paraQuien(auth,
-                () -> turnoService.registrarMovimiento(auth.getName(), mov, SecurityConfig.esAdmin(auth))));
+                () -> turnoService.registrarMovimiento(auth.getName(), mov, SecurityConfig.rolDe(auth))));
     }
 
     @PostMapping("/actual/cierre")
@@ -87,7 +98,7 @@ public class TurnoController {
                 auth.getName(), req == null ? null : req.monto(), req == null ? null : req.nota())));
     }
 
-    // ----- Solo administradores -----
+    // ----- Según permisos (CAJAS_VER y CAJA_CERRAR_OTRA, ver SecurityConfig) -----
 
     /** Cajas abiertas entre dos fechas (AAAA-MM-DD, ambas incluidas) y las que siguen abiertas. */
     @GetMapping

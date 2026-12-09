@@ -16,7 +16,7 @@ import org.springframework.stereotype.Service;
  * Usuarios por cajero. Hay dos clases de usuario:
  * - el administrador principal, definido por ADMIN_USER / ADMIN_PASSWORD (siempre existe y no se puede
  *   desactivar desde la app: así nunca se pierde el acceso);
- * - los usuarios de la base (cajeros u otros administradores), que el administrador da de alta.
+ * - los usuarios de la base (cajeros, encargados u otros administradores), que el administrador da de alta.
  * Los usuarios no se borran, se desactivan: las ventas guardan su nombre.
  */
 @Service
@@ -24,7 +24,7 @@ public class UsuarioService {
 
     private static final ZoneId ZONA = ZoneId.of("America/Argentina/Buenos_Aires");
     private static final Pattern NOMBRE_VALIDO = Pattern.compile("[\\p{L}0-9._-]{3,50}");
-    private static final Set<String> ROLES = Set.of(Usuario.ADMIN, Usuario.CAJERO);
+    private static final Set<String> ROLES = Set.of(Usuario.ADMIN, Usuario.ENCARGADO, Usuario.CAJERO);
     private static final int CONTRASENA_MINIMA = 6;
 
     private final UsuarioDAO dao;
@@ -156,7 +156,7 @@ public class UsuarioService {
     private static String validarRol(String rol) {
         String r = rol.trim().toUpperCase();
         if (!ROLES.contains(r)) {
-            throw new IllegalArgumentException("Rol inválido: tiene que ser ADMIN o CAJERO");
+            throw new IllegalArgumentException("Rol inválido: tiene que ser ADMIN, ENCARGADO o CAJERO");
         }
         return r;
     }

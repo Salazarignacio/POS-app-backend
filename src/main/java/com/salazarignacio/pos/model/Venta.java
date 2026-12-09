@@ -39,6 +39,7 @@ public class Venta {
     private LocalDateTime anuladaEn;
     private String anuladaPor;
     private String motivoAnulacion;
+    private String anulacionAutorizadaPor;
 
     public Venta() {
     }
@@ -89,6 +90,14 @@ public class Venta {
 
     public void setMotivoAnulacion(String motivoAnulacion) {
         this.motivoAnulacion = motivoAnulacion;
+    }
+
+    public String getAnulacionAutorizadaPor() {
+        return anulacionAutorizadaPor;
+    }
+
+    public void setAnulacionAutorizadaPor(String anulacionAutorizadaPor) {
+        this.anulacionAutorizadaPor = anulacionAutorizadaPor;
     }
 
     public Long getId() {

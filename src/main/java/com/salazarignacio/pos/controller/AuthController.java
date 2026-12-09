@@ -1,8 +1,9 @@
 package com.salazarignacio.pos.controller;
 
 import com.salazarignacio.pos.config.LimiteDeUso;
-import com.salazarignacio.pos.model.Usuario;
+import com.salazarignacio.pos.config.SecurityConfig;
 import com.salazarignacio.pos.service.AutorizacionService;
+import com.salazarignacio.pos.service.PermisoService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Duration;
 import java.time.Instant;
@@ -38,10 +39,13 @@ public class AuthController {
     private final LimiteDeUso intentos = new LimiteDeUso(5);
     private final LimiteDeUso intentosAutorizar = new LimiteDeUso(5);
     private final AutorizacionService autorizacionService;
+    private final PermisoService permisos;
 
     public AuthController(AuthenticationManager authManager, JwtEncoder jwtEncoder,
-            @Value("${app.auth.token-hours:12}") long horas, AutorizacionService autorizacionService) {
+            @Value("${app.auth.token-hours:12}") long horas, AutorizacionService autorizacionService,
+            PermisoService permisos) {
         this.autorizacionService = autorizacionService;
+        this.permisos = permisos;
         this.authManager = authManager;
         this.jwtEncoder = jwtEncoder;
         this.duracion = Duration.ofHours(horas);
@@ -90,12 +94,14 @@ public class AuthController {
                 "token", token,
                 "usuario", auth.getName(),
                 "rol", rol,
+                "permisos", permisos.deRol(rol),
                 "vence", vence.toString()));
     }
 
     /**
-     * Un administrador autoriza en la caja algo que pidió un cajero (precio rebajado, descuento, retiro):
-     * escribe su usuario y contraseña y recibe una autorización que vence en 10 minutos.
+     * Un administrador o encargado autoriza en la caja algo que pidió otro (descuento, retiro, anulación...):
+     * escribe su usuario y contraseña y recibe una autorización para una sola operación, que vence en 10 minutos.
+     * Si un encargado puede autorizar esa operación en particular se decide al usarla (ver PermisoService).
      * No inicia sesión: el cajero sigue siendo el usuario de la caja.
      */
     @PostMapping("/autorizar")
@@ -107,21 +113,20 @@ public class AuthController {
         if (req == null || req.usuario() == null || req.contrasena() == null) {
             return ResponseEntity.badRequest().body(Map.of("error", "Faltan usuario o contraseña"));
         }
-        Authentication admin;
+        Authentication quien;
         try {
-            admin = authManager.authenticate(
+            quien = authManager.authenticate(
                     new UsernamePasswordAuthenticationToken(req.usuario().trim(), req.contrasena()));
         } catch (AuthenticationException e) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("error", "Usuario o contraseña incorrectos"));
         }
-        boolean esAdmin = admin.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_" + Usuario.ADMIN));
-        if (!esAdmin) {
+        if (!PermisoService.autoriza(SecurityConfig.rolDe(quien))) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                    .body(Map.of("error", "Solo un administrador puede autorizar"));
+                    .body(Map.of("error", "Solo un administrador o encargado puede autorizar"));
         }
         return ResponseEntity.ok(Map.of(
-                "autorizacion", autorizacionService.emitir(admin.getName()),
-                "usuario", admin.getName()));
+                "autorizacion", autorizacionService.emitir(quien.getName()),
+                "usuario", quien.getName()));
     }
 }

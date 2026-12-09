@@ -28,8 +28,23 @@ class TurnoServiceTest {
     @Mock
     private AutorizacionService autorizacionService;
 
-    @InjectMocks
+    @Mock
+    private com.salazarignacio.pos.dao.PermisoDAO permisoDAO;
+
+    @Mock
+    private UsuarioService usuarioService;
+
+    /** Permisos reales con los valores por defecto (la base de permisos simulada está vacía). */
+    private PermisoService permisos() {
+        return new PermisoService(permisoDAO, autorizacionService, usuarioService);
+    }
+
     private TurnoService service;
+
+    @org.junit.jupiter.api.BeforeEach
+    void crearServicio() {
+        service = new TurnoService(dao, permisos());
+    }
 
     private static CajaMovimiento mov(String tipo, double monto) {
         CajaMovimiento m = new CajaMovimiento();
@@ -93,13 +108,13 @@ class TurnoServiceTest {
     @Test
     void unRetiroSinCajaAbiertaSeRechaza() throws Exception {
         when(dao.abiertoDe("juan")).thenReturn(null);
-        assertThatThrownBy(() -> service.registrarMovimiento("juan", mov("retiro", 100), true))
+        assertThatThrownBy(() -> service.registrarMovimiento("juan", mov("retiro", 100), "ADMIN"))
                 .isInstanceOf(CajaCerradaException.class);
     }
 
     @Test
     void unMovimientoTieneQueSerRetiroOIngreso() {
-        assertThatThrownBy(() -> service.registrarMovimiento("juan", mov("PRESTAMO", 100), true))
+        assertThatThrownBy(() -> service.registrarMovimiento("juan", mov("PRESTAMO", 100), "ADMIN"))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -116,8 +131,8 @@ class TurnoServiceTest {
 
     @Test
     void unCajeroNoRetiraSinAutorizacion() throws Exception {
-        when(autorizacionService.validar(any(), any())).thenThrow(new AutorizacionRequeridaException("x"));
-        assertThatThrownBy(() -> service.registrarMovimiento("juan", mov("RETIRO", 100), false))
+        when(autorizacionService.usar(any(), any(), any())).thenThrow(new AutorizacionRequeridaException("x"));
+        assertThatThrownBy(() -> service.registrarMovimiento("juan", mov("RETIRO", 100), "CAJERO"))
                 .isInstanceOf(AutorizacionRequeridaException.class);
         verify(dao, never()).agregarMovimiento(any());
     }
@@ -128,8 +143,8 @@ class TurnoServiceTest {
         t.setId(2L);
         when(dao.abiertoDe("juan")).thenReturn(t);
         when(dao.leer(2L)).thenReturn(t);
-        service.registrarMovimiento("juan", mov("INGRESO", 100), false);
-        verify(autorizacionService, never()).validar(any(), any());
+        service.registrarMovimiento("juan", mov("INGRESO", 100), "CAJERO");
+        verify(autorizacionService, never()).usar(any(), any(), any());
         verify(dao).agregarMovimiento(any());
     }
 

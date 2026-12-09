@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Control de stock. Todo es solo para administradores (ver SecurityConfig). */
+/** Control de stock. Cada ruta se habilita según los permisos del rol (ver SecurityConfig). */
 @RestController
 @RequestMapping("/api/stock")
 public class StockController {

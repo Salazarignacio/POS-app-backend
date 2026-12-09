@@ -78,6 +78,8 @@ public class VentaDAO {
             TurnoDAO.agregarColumna(stmt, "venta", "anulada_en", "DATETIME NULL");
             TurnoDAO.agregarColumna(stmt, "venta", "anulada_por", "VARCHAR(100) NULL");
             TurnoDAO.agregarColumna(stmt, "venta", "motivo_anulacion", "VARCHAR(200) NULL");
+            // Quién autorizó la anulación, si la hizo alguien que necesitaba autorización
+            TurnoDAO.agregarColumna(stmt, "venta", "anulacion_autorizada_por", "VARCHAR(100) NULL");
         }
     }
 
@@ -235,6 +237,7 @@ public class VentaDAO {
                         v.setAnuladaEn(rs.getObject("anulada_en", LocalDateTime.class));
                         v.setAnuladaPor(rs.getString("anulada_por"));
                         v.setMotivoAnulacion(rs.getString("motivo_anulacion"));
+                        v.setAnulacionAutorizadaPor(rs.getString("anulacion_autorizada_por"));
                         porId.put(v.getId(), v);
                     }
                 }
@@ -323,16 +326,18 @@ public class VentaDAO {
      * y según cómo se cobró, baja la deuda del cliente (fiada) o saca el efectivo de la caja del que anula
      * (turnoRetiro). Devuelve false si ya estaba anulada.
      */
-    public boolean anular(Venta venta, LocalDateTime fecha, String usuario, String motivo, Long turnoRetiro) throws SQLException {
+    public boolean anular(Venta venta, LocalDateTime fecha, String usuario, String motivo, String autorizadoPor,
+            Long turnoRetiro) throws SQLException {
         try (Connection conn = dataSource.getConnection()) {
             conn.setAutoCommit(false);
             try {
                 try (PreparedStatement stmt = conn.prepareStatement("UPDATE venta SET anulada_en = ?, anulada_por = ?,"
-                        + " motivo_anulacion = ? WHERE id = ? AND anulada_en IS NULL")) {
+                        + " motivo_anulacion = ?, anulacion_autorizada_por = ? WHERE id = ? AND anulada_en IS NULL")) {
                     stmt.setObject(1, fecha);
                     stmt.setString(2, usuario);
                     stmt.setString(3, motivo);
-                    stmt.setLong(4, venta.getId());
+                    stmt.setString(4, autorizadoPor);
+                    stmt.setLong(5, venta.getId());
                     if (stmt.executeUpdate() == 0) {
                         conn.rollback();
                         return false;
