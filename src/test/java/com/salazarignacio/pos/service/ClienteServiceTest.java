@@ -34,8 +34,23 @@ class ClienteServiceTest {
     @Mock
     private AutorizacionService autorizacionService;
 
-    @InjectMocks
+    @Mock
+    private com.salazarignacio.pos.dao.PermisoDAO permisoDAO;
+
+    @Mock
+    private UsuarioService usuarioService;
+
+    /** Permisos reales con los valores por defecto (la base de permisos simulada está vacía). */
+    private PermisoService permisos() {
+        return new PermisoService(permisoDAO, autorizacionService, usuarioService);
+    }
+
     private ClienteService service;
+
+    @org.junit.jupiter.api.BeforeEach
+    void crearServicio() {
+        service = new ClienteService(clienteDAO, ventaService, turnoDAO, permisos());
+    }
 
     private static Cliente cliente(String nombre, Double limite, String autorizacion) {
         Cliente c = new Cliente();
@@ -49,17 +64,17 @@ class ClienteServiceTest {
 
     @Test
     void unCajeroNoCreaClientesSinAutorizacion() throws Exception {
-        when(autorizacionService.validar(any(), any())).thenThrow(new AutorizacionRequeridaException("x"));
-        assertThatThrownBy(() -> service.crear(cliente("Marta", null, null), "juan", false))
+        when(autorizacionService.usar(any(), any(), any())).thenThrow(new AutorizacionRequeridaException("x"));
+        assertThatThrownBy(() -> service.crear(cliente("Marta", null, null), "juan", "CAJERO"))
                 .isInstanceOf(AutorizacionRequeridaException.class);
         verify(clienteDAO, never()).crear(any(), any());
     }
 
     @Test
     void conAutorizacionQuedaQuienLoCreoYQuienAutorizoPeroSinLimitePropio() throws Exception {
-        when(autorizacionService.validar(eq("firma"), any())).thenReturn("duena");
+        when(autorizacionService.usar(eq("firma"), any(), any())).thenReturn("duena");
         Cliente c = cliente("Marta", 999999.0, "firma");
-        service.crear(c, "juan", false);
+        service.crear(c, "juan", "CAJERO");
         assertThat(c.getCreadoPor()).isEqualTo("juan");
         assertThat(c.getAutorizadoPor()).isEqualTo("duena");
         // El límite lo fija un administrador, no el cajero
@@ -70,15 +85,15 @@ class ClienteServiceTest {
     @Test
     void unAdministradorCreaClientesConLimite() throws Exception {
         Cliente c = cliente("Marta", 20000.0, null);
-        service.crear(c, "duena", true);
+        service.crear(c, "duena", "ADMIN");
         assertThat(c.getAutorizadoPor()).isNull();
         assertThat(c.getLimite()).isEqualTo(20000.0);
-        verify(autorizacionService, never()).validar(any(), any());
+        verify(autorizacionService, never()).usar(any(), any(), any());
     }
 
     @Test
     void elLimiteNoPuedeSerNegativo() {
-        assertThatThrownBy(() -> service.crear(cliente("Marta", -1.0, null), "duena", true))
+        assertThatThrownBy(() -> service.crear(cliente("Marta", -1.0, null), "duena", "ADMIN"))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 

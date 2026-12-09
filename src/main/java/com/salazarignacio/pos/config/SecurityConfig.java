@@ -37,7 +37,13 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import com.salazarignacio.pos.dao.UsuarioDAO;
 import com.salazarignacio.pos.model.Usuario;
+import com.salazarignacio.pos.model.Accion;
 import com.salazarignacio.pos.service.AutorizacionService;
+import com.salazarignacio.pos.service.PermisoService;
+import com.salazarignacio.pos.service.SinPermisoException;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationManager;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import com.salazarignacio.pos.service.UsuarioService;
 import org.springframework.security.core.Authentication;
 
@@ -47,9 +53,12 @@ import org.springframework.security.core.Authentication;
  * pero crear, editar, borrar o vender requiere iniciar sesión (token JWT).
  *
  * Roles:
- * - CAJERO: vende, fía y registra pagos de fiado.
- * - ADMIN: todo lo demás (productos, proveedores, clientes, usuarios, datos del negocio).
- * El rol se lee de la base en cada pedido, así desactivar a un cajero vale al instante.
+ * - ADMIN: todo, siempre.
+ * - ENCARGADO y CAJERO: lo que el administrador les habilite (ver Accion y PermisoService).
+ *   Las rutas de acciones configurables se controlan acá con permiso(...); las operaciones de caja que
+ *   pueden ir "con autorización" (descuentos, retiros, anulaciones...) se controlan en cada servicio.
+ * - Usuarios, permisos, datos del negocio y facturación: siempre solo ADMIN.
+ * El rol y los permisos se leen en cada pedido, así un cambio del administrador vale al instante.
  */
 @Configuration
 public class SecurityConfig {
@@ -57,16 +66,29 @@ public class SecurityConfig {
     private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
 
     private static final String ADMIN = Usuario.ADMIN;
+    private static final String ENCARGADO = Usuario.ENCARGADO;
     private static final String CAJERO = Usuario.CAJERO;
+    private static final String[] TODOS = {ADMIN, ENCARGADO, CAJERO};
 
-    /** ¿El usuario del pedido es administrador? (según el rol actual, leído de la base en cada pedido) */
-    public static boolean esAdmin(Authentication auth) {
-        return auth != null && auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_" + ADMIN));
+    /** Rol del usuario del pedido (según el rol actual, leído de la base en cada pedido), o null. */
+    public static String rolDe(Authentication auth) {
+        if (auth == null) {
+            return null;
+        }
+        return auth.getAuthorities().stream()
+                .map(a -> a.getAuthority())
+                .filter(a -> a.startsWith("ROLE_"))
+                .map(a -> a.substring("ROLE_".length()))
+                .findFirst()
+                .orElse(null);
     }
 
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http, UsuarioService usuarioService,
+    public SecurityFilterChain filterChain(HttpSecurity http, UsuarioService usuarioService, PermisoService permisos,
             @Value("${app.ventas-publicas:false}") boolean ventasPublicas) throws Exception {
+        // Una ruta que se habilita según los permisos configurados (el administrador siempre pasa)
+        java.util.function.Function<Accion, AuthorizationManager<RequestAuthorizationContext>> permiso =
+                accion -> (quien, ctx) -> new AuthorizationDecision(permisos.permitido(rolDe(quien.get()), accion));
         // Ventas y cajas son privadas: si un cajero pudiera ver las ventas del día, sabría cuánto efectivo
         // "debería haber" y el cierre ciego no serviría. VENTAS_PUBLICAS=true las deja abiertas (demo).
         http
@@ -79,46 +101,68 @@ public class SecurityConfig {
                         // Spring manda los errores a /error: si no se permite, cualquier error llega como 401
                         .requestMatchers("/error").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
-                        // Un administrador autoriza en la caja (con su usuario y contraseña) algo que pide un cajero
-                        .requestMatchers(HttpMethod.POST, "/api/auth/autorizar").hasAnyRole(ADMIN, CAJERO)
+                        // Un administrador o encargado autoriza en la caja (con su usuario y contraseña) algo que pide otro
+                        .requestMatchers(HttpMethod.POST, "/api/auth/autorizar").hasAnyRole(TODOS)
                         .requestMatchers(HttpMethod.POST, "/api/ia/**").permitAll() // con límite de uso, ver IaService
-                        // Los usuarios solo los ve y los maneja un administrador (va antes del GET público)
+                        // Usuarios y permisos: solo un administrador (va antes del GET público).
+                        // Cada uno sí puede consultar sus propios permisos, para que la app muestre lo que corresponde.
                         .requestMatchers("/api/usuarios/**").hasRole(ADMIN)
-                        // Caja: cada usuario maneja la suya; ver todas o cerrar la de otro es de administrador
-                        .requestMatchers(HttpMethod.GET, "/api/turnos/actual").hasAnyRole(ADMIN, CAJERO)
-                        .requestMatchers(HttpMethod.POST, "/api/turnos", "/api/turnos/actual/**").hasAnyRole(ADMIN, CAJERO)
+                        .requestMatchers(HttpMethod.GET, "/api/permisos/mios").hasAnyRole(TODOS)
+                        .requestMatchers("/api/permisos/**").hasRole(ADMIN)
+                        // Caja: cada usuario maneja la suya; ver las de todos y cerrar la de otro, según permisos
+                        .requestMatchers(HttpMethod.GET, "/api/turnos/actual").hasAnyRole(TODOS)
+                        .requestMatchers(HttpMethod.POST, "/api/turnos", "/api/turnos/actual/**").hasAnyRole(TODOS)
+                        .requestMatchers(HttpMethod.POST, "/api/turnos/*/cierre").access(permiso.apply(Accion.CAJA_CERRAR_OTRA))
+                        .requestMatchers(HttpMethod.GET, "/api/turnos", "/api/turnos/**").access(permiso.apply(Accion.CAJAS_VER))
                         .requestMatchers("/api/turnos/**").hasRole(ADMIN)
                         // Factura electrónica: la caja reintenta una factura y busca clientes; el resto es de administrador
-                        .requestMatchers(HttpMethod.POST, "/api/facturacion/comprobantes/*/reintentar").hasAnyRole(ADMIN, CAJERO)
+                        .requestMatchers(HttpMethod.POST, "/api/facturacion/comprobantes/*/reintentar").hasAnyRole(TODOS)
                         .requestMatchers(HttpMethod.GET, "/api/facturacion/clientes", "/api/facturacion/condiciones")
-                        .hasAnyRole(ADMIN, CAJERO)
+                        .hasAnyRole(TODOS)
                         .requestMatchers("/api/facturacion/**").hasRole(ADMIN)
-                        // Control de stock (movimientos, entradas y conteos): solo administradores
+                        // Control de stock (entradas, conteos y movimientos): según permisos, nunca público
+                        .requestMatchers(HttpMethod.POST, "/api/stock/entradas").access(permiso.apply(Accion.STOCK_ENTRADA))
+                        .requestMatchers(HttpMethod.POST, "/api/stock/conteos").access(permiso.apply(Accion.STOCK_CONTEO))
+                        .requestMatchers(HttpMethod.GET, "/api/stock/**").access(permiso.apply(Accion.STOCK_VER))
                         .requestMatchers("/api/stock/**").hasRole(ADMIN)
                         // Clientes de fiado (nombre, teléfono y deuda): solo con sesión, nunca públicos
-                        .requestMatchers(HttpMethod.GET, "/api/clientes/**").hasAnyRole(ADMIN, CAJERO)
+                        .requestMatchers(HttpMethod.GET, "/api/clientes/**").hasAnyRole(TODOS)
                         .requestMatchers(HttpMethod.GET, "/api/ventas/**")
-                        .access((quien, ctx) -> new org.springframework.security.authorization.AuthorizationDecision(
-                                ventasPublicas || esAdmin(quien.get())))
+                        .access((quien, ctx) -> new AuthorizationDecision(
+                                ventasPublicas || permisos.permitido(rolDe(quien.get()), Accion.VENTAS_VER)))
                         .requestMatchers(HttpMethod.GET, "/api/**").permitAll()
                         // Productos que se sacaron del carrito o carritos cancelados: los registra la caja
-                        .requestMatchers(HttpMethod.POST, "/api/anulaciones").hasAnyRole(ADMIN, CAJERO)
-                        // Lo que hace un cajero en la caja: vender, fiar (creando el cliente si no existe) y cobrar fiado
-                        .requestMatchers(HttpMethod.POST, "/api/ventas").hasAnyRole(ADMIN, CAJERO)
-                        .requestMatchers(HttpMethod.POST, "/api/clientes").hasAnyRole(ADMIN, CAJERO)
-                        .requestMatchers(HttpMethod.POST, "/api/clientes/*/pagos").hasAnyRole(ADMIN, CAJERO)
-                        // Un cajero puede dar de alta un proveedor (por ejemplo, al recibir mercadería);
-                        // editarlo o borrarlo sigue siendo de administrador
-                        .requestMatchers(HttpMethod.POST, "/api/proveedores").hasAnyRole(ADMIN, CAJERO)
+                        .requestMatchers(HttpMethod.POST, "/api/anulaciones").hasAnyRole(TODOS)
+                        // Lo que se hace en la caja: vender, anular, fiar (creando el cliente) y cobrar fiado.
+                        // Descuentos, anulaciones y clientes nuevos se controlan en el servicio (pueden ir con autorización).
+                        .requestMatchers(HttpMethod.POST, "/api/ventas", "/api/ventas/*/anular").hasAnyRole(TODOS)
+                        .requestMatchers(HttpMethod.POST, "/api/clientes").hasAnyRole(TODOS)
+                        .requestMatchers(HttpMethod.POST, "/api/clientes/*/pagos").hasAnyRole(TODOS)
+                        .requestMatchers(HttpMethod.PUT, "/api/clientes/**").access(permiso.apply(Accion.CLIENTE_EDITAR))
+                        .requestMatchers(HttpMethod.DELETE, "/api/clientes/**").access(permiso.apply(Accion.CLIENTE_EDITAR))
+                        // Proveedores y productos: según permisos
+                        .requestMatchers(HttpMethod.POST, "/api/proveedores").access(permiso.apply(Accion.PROVEEDOR_CREAR))
+                        .requestMatchers(HttpMethod.PUT, "/api/proveedores/**").access(permiso.apply(Accion.PROVEEDOR_EDITAR))
+                        .requestMatchers(HttpMethod.DELETE, "/api/proveedores/**").access(permiso.apply(Accion.PROVEEDOR_EDITAR))
+                        .requestMatchers(HttpMethod.POST, "/api/productos").access(permiso.apply(Accion.PRODUCTO_EDITAR))
+                        .requestMatchers(HttpMethod.PUT, "/api/productos/**").access(permiso.apply(Accion.PRODUCTO_EDITAR))
+                        .requestMatchers(HttpMethod.DELETE, "/api/productos/**").access(permiso.apply(Accion.PRODUCTO_BORRAR))
                         .anyRequest().hasRole(ADMIN))
+                .exceptionHandling(e -> e.accessDeniedHandler((req, res, ex) -> {
+                    // 403 con el mismo formato que los servicios, para que la app muestre un mensaje claro
+                    res.setStatus(403);
+                    res.setContentType("application/json;charset=UTF-8");
+                    res.getWriter().write("{\"codigo\":\"" + SinPermisoException.CODIGO
+                            + "\",\"error\":\"No tenés permiso para hacer esto.\"}");
+                }))
                 .oauth2ResourceServer(o -> o.jwt(jwt -> jwt.jwtAuthenticationConverter(token -> {
                     // Sin rol (usuario desactivado o borrado) el token sigue siendo válido pero no habilita nada.
-                    // Una autorización de administrador no es una sesión: tampoco habilita nada.
+                    // Una autorización de la caja no es una sesión: tampoco habilita nada.
                     String rol = AutorizacionService.esAutorizacion(token) ? null : usuarioService.rolActual(token.getSubject());
-                    List<SimpleGrantedAuthority> permisos = rol == null
+                    List<SimpleGrantedAuthority> roles = rol == null
                             ? List.of()
                             : List.of(new SimpleGrantedAuthority("ROLE_" + rol));
-                    return new JwtAuthenticationToken(token, permisos, token.getSubject());
+                    return new JwtAuthenticationToken(token, roles, token.getSubject());
                 })));
         return http.build();
     }

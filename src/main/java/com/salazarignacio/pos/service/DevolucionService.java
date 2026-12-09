@@ -2,6 +2,7 @@ package com.salazarignacio.pos.service;
 
 import com.salazarignacio.pos.dao.TurnoDAO;
 import com.salazarignacio.pos.dao.VentaDAO;
+import com.salazarignacio.pos.model.Accion;
 import com.salazarignacio.pos.model.Comprobante;
 import com.salazarignacio.pos.model.MedioPago;
 import com.salazarignacio.pos.model.Turno;
@@ -26,14 +27,21 @@ public class DevolucionService {
     private final VentaDAO ventaDAO;
     private final TurnoDAO turnoDAO;
     private final FacturacionService facturacion;
+    private final PermisoService permisos;
 
-    public DevolucionService(VentaDAO ventaDAO, TurnoDAO turnoDAO, FacturacionService facturacion) {
+    public DevolucionService(VentaDAO ventaDAO, TurnoDAO turnoDAO, FacturacionService facturacion,
+            PermisoService permisos) {
         this.ventaDAO = ventaDAO;
         this.turnoDAO = turnoDAO;
         this.facturacion = facturacion;
+        this.permisos = permisos;
     }
 
-    public Venta anular(long ventaId, String motivo, String usuario) {
+    /**
+     * Anula una venta. Según los permisos del rol puede hacer falta una autorización (de un solo uso), que se
+     * controla después de validar la venta, para no gastarla en un pedido que igual iba a fallar.
+     */
+    public Venta anular(long ventaId, String motivo, String usuario, String rol, String autorizacion) {
         String m = motivo == null ? "" : motivo.trim().replaceAll("\s+", " ");
         if (m.isEmpty()) {
             throw new IllegalArgumentException("Escribí el motivo de la anulación");
@@ -49,13 +57,6 @@ public class DevolucionService {
             if (venta.getAnuladaEn() != null) {
                 throw new IllegalArgumentException("La venta ya está anulada");
             }
-            facturacion.completar(List.of(venta));
-            Comprobante factura = venta.getComprobante();
-            // Una factura que quedó en el aire se resuelve antes de tocar nada: puede que ARCA ya la haya autorizado
-            if (factura != null && !Comprobante.AUTORIZADO.equals(factura.getEstado())) {
-                factura = facturacion.cancelarOResolver(factura);
-            }
-
             Long turnoRetiro = null;
             if (venta.getClienteId() == null && esEfectivo(venta.getMedioPago())) {
                 Turno t = turnoDAO.abiertoDe(usuario);
@@ -64,7 +65,17 @@ public class DevolucionService {
                 }
                 turnoRetiro = t.getId();
             }
-            if (!ventaDAO.anular(venta, LocalDateTime.now(ZONA).withNano(0), usuario, m, turnoRetiro)) {
+            String autorizadoPor = permisos.exigir(rol, autorizacion,
+                    PermisoService.Requisito.de(Accion.VENTA_ANULAR, "anular la venta #" + ventaId));
+
+            facturacion.completar(List.of(venta));
+            Comprobante factura = venta.getComprobante();
+            // Una factura que quedó en el aire se resuelve antes de tocar nada: puede que ARCA ya la haya autorizado
+            if (factura != null && !Comprobante.AUTORIZADO.equals(factura.getEstado())) {
+                factura = facturacion.cancelarOResolver(factura);
+            }
+
+            if (!ventaDAO.anular(venta, LocalDateTime.now(ZONA).withNano(0), usuario, m, autorizadoPor, turnoRetiro)) {
                 throw new IllegalArgumentException("La venta ya está anulada");
             }
             if (factura != null && Comprobante.AUTORIZADO.equals(factura.getEstado())) {

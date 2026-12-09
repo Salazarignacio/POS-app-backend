@@ -2,6 +2,7 @@ package com.salazarignacio.pos.service;
 
 import com.salazarignacio.pos.dao.ClienteDAO;
 import com.salazarignacio.pos.dao.TurnoDAO;
+import com.salazarignacio.pos.model.Accion;
 import com.salazarignacio.pos.model.MedioPago;
 import com.salazarignacio.pos.model.Turno;
 import com.salazarignacio.pos.model.Cliente;
@@ -18,14 +19,14 @@ public class ClienteService {
 
     private final TurnoDAO turnoDAO;
 
-    private final AutorizacionService autorizacionService;
+    private final PermisoService permisos;
 
     public ClienteService(ClienteDAO clienteDAO, VentaService ventaService, TurnoDAO turnoDAO,
-            AutorizacionService autorizacionService) {
+            PermisoService permisos) {
         this.clienteDAO = clienteDAO;
         this.ventaService = ventaService;
         this.turnoDAO = turnoDAO;
-        this.autorizacionService = autorizacionService;
+        this.permisos = permisos;
     }
 
     public List<Cliente> listar() {
@@ -49,18 +50,18 @@ public class ClienteService {
     }
 
     /**
-     * Crea un cliente de fiado. Un cajero necesita la autorización de un administrador: si no, podría inventar
-     * un cliente, fiarle mercadería y que la deuda nunca se cobre. Solo un administrador fija el límite de crédito.
+     * Crea un cliente de fiado, según los permisos del rol (puede pedir autorización): si no, alguien podría
+     * inventar un cliente, fiarle mercadería y que la deuda nunca se cobre. El límite de crédito solo lo fija
+     * quien puede editar clientes.
      */
-    public Cliente crear(Cliente c, String usuario, boolean esAdmin) {
+    public Cliente crear(Cliente c, String usuario, String rol) {
         limpiar(c);
         c.setCreadoPor(usuario);
-        c.setAutorizadoPor(null);
-        if (!esAdmin) {
+        if (!permisos.permitido(rol, Accion.CLIENTE_EDITAR)) {
             c.setLimite(null);
-            c.setAutorizadoPor(autorizacionService.validar(c.getAutorizacion(),
-                    "Un administrador tiene que autorizar el cliente nuevo de fiado (" + c.getNombre() + ")."));
         }
+        c.setAutorizadoPor(permisos.exigir(rol, c.getAutorizacion(), PermisoService.Requisito.de(
+                Accion.CLIENTE_CREAR, "cliente nuevo de fiado (" + c.getNombre() + ")")));
         try {
             clienteDAO.crear(c, ventaService.ahora());
             return clienteDAO.leer(c.getId());

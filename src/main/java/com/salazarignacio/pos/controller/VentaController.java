@@ -3,6 +3,7 @@ package com.salazarignacio.pos.controller;
 import com.salazarignacio.pos.model.Venta;
 import com.salazarignacio.pos.config.SecurityConfig;
 import com.salazarignacio.pos.service.AutorizacionRequeridaException;
+import com.salazarignacio.pos.service.SinPermisoException;
 import com.salazarignacio.pos.service.CajaCerradaException;
 import com.salazarignacio.pos.service.DevolucionService;
 import com.salazarignacio.pos.service.FacturacionService;
@@ -51,7 +52,7 @@ public class VentaController {
                 venta.setUsuario(auth != null ? auth.getName() : null);
             }
             FacturacionService.Receptor receptor = venta == null || venta.getItems() == null ? null : facturacion.receptorDe(venta);
-            Venta registrada = ventaService.registrar(venta, SecurityConfig.esAdmin(auth));
+            Venta registrada = ventaService.registrar(venta, SecurityConfig.rolDe(auth));
             if (receptor != null) {
                 try {
                     registrada.setComprobante(facturacion.facturar(registrada, receptor));
@@ -63,6 +64,9 @@ public class VentaController {
         } catch (AutorizacionRequeridaException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(Map.of("codigo", AutorizacionRequeridaException.CODIGO, "error", e.getMessage()));
+        } catch (SinPermisoException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("codigo", SinPermisoException.CODIGO, "error", e.getMessage()));
         } catch (CajaCerradaException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(Map.of("codigo", CajaCerradaException.CODIGO, "error", e.getMessage()));
@@ -73,12 +77,22 @@ public class VentaController {
         }
     }
 
-    /** Anula (devuelve) una venta: solo administradores. Body: {"motivo": "..."}. */
+    /**
+     * Anula (devuelve) una venta, según los permisos del rol (puede pedir autorización).
+     * Body: {"motivo": "...", "autorizacion": "..."}.
+     */
     @PostMapping("/{id}/anular")
     public ResponseEntity<?> anular(@PathVariable long id, @RequestBody(required = false) Map<String, String> datos,
             Authentication auth) {
         try {
-            return ResponseEntity.ok(devoluciones.anular(id, datos == null ? null : datos.get("motivo"), auth.getName()));
+            return ResponseEntity.ok(devoluciones.anular(id, datos == null ? null : datos.get("motivo"), auth.getName(),
+                    SecurityConfig.rolDe(auth), datos == null ? null : datos.get("autorizacion")));
+        } catch (AutorizacionRequeridaException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("codigo", AutorizacionRequeridaException.CODIGO, "error", e.getMessage()));
+        } catch (SinPermisoException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("codigo", SinPermisoException.CODIGO, "error", e.getMessage()));
         } catch (CajaCerradaException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(Map.of("codigo", CajaCerradaException.CODIGO, "error", e.getMessage()));

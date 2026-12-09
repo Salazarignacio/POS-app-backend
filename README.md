@@ -44,7 +44,8 @@ El frontend que la consume es [POS-app-frontend](https://github.com/Salazarignac
 | `venta_item` | Renglones de cada venta, con nombre, código y precio **del momento de la venta** | Automática al arrancar |
 | `cliente` | Clientes con cuenta corriente (fiado) | Automática al arrancar |
 | `cuenta_movimiento` | Compras fiadas y pagos de cada cliente | Automática al arrancar |
-| `usuario` | Usuarios de la base (cajeros y administradores), con la contraseña cifrada | Automática al arrancar |
+| `usuario` | Usuarios de la base (cajeros, encargados y administradores), con la contraseña cifrada | Automática al arrancar |
+| `permiso` | Permisos de cajeros y encargados que cambió el administrador (lo que no está usa el valor por defecto) | Automática al arrancar |
 | `turno` | Cajas por turno: quién la abrió, efectivo inicial, cierre y efectivo contado | Automática al arrancar |
 | `caja_movimiento` | Retiros e ingresos de efectivo durante un turno | Automática al arrancar |
 
@@ -77,9 +78,29 @@ Se definen en `src/main/resources/application.properties` con la sintaxis `${VAR
 ### Usuarios y roles
 
 * **Administrador principal**: el de `ADMIN_USER` / `ADMIN_PASSWORD`. Siempre existe y no se puede desactivar desde la app.
-* **Usuarios de la base**: los crea un administrador desde la app (botón de sesión → Usuarios). Pueden ser `CAJERO` o `ADMIN`.
-* Un **cajero** puede vender, fiar, registrar pagos de fiado y dar de alta proveedores. Todo lo demás (productos, editar o borrar proveedores, editar o borrar clientes, usuarios) es solo para administradores.
-* El rol se lee de la base en cada pedido: si se desactiva a un usuario o se le cambia el rol, vale al instante aunque tenga la sesión abierta.
+* **Usuarios de la base**: los crea un administrador desde la app (botón de sesión → Usuarios). Pueden ser `CAJERO`, `ENCARGADO` o `ADMIN`.
+* El **administrador** puede todo. Usuarios, permisos, datos del negocio y facturación son siempre solo suyos.
+* Lo que pueden hacer **encargados y cajeros** lo elige el administrador (botón de sesión → Permisos; `GET/PUT/DELETE /api/permisos`). La lista de acciones está en `model/Accion.java`; cada una queda **Permitida**, **Con autorización** o **No**:
+
+  | Acción | Cajero (por defecto) | Encargado (por defecto) |
+  |---|---|---|
+  | Descuentos o precio menor al de lista (con tope en %) | Con autorización | Permitido |
+  | Vender algo fuera del catálogo | Con autorización | Permitido |
+  | Anular o devolver una venta | Con autorización | Permitido |
+  | Ver el historial de ventas | No | Permitido |
+  | Retirar efectivo (con tope en $) | Con autorización | Permitido |
+  | Ver el efectivo esperado de su caja (sin cierre ciego) | No | No |
+  | Ver las cajas de todos / cerrar la de otro | No | Permitido |
+  | Crear un cliente de fiado | Con autorización | Permitido |
+  | Fiar por encima del límite | Con autorización | Con autorización |
+  | Editar o borrar clientes y fijar su límite | No | No |
+  | Crear y editar productos / borrarlos | No | Permitido / No |
+  | Cargar mercadería, hacer conteos, ver movimientos de stock | No | Permitido |
+  | Dar de alta proveedores / editarlos o borrarlos | Permitido / No | Permitido |
+
+  "Con autorización" es solo para operaciones de mostrador; pantallas y tareas de oficina están permitidas o no. Una acción **Permitida con tope** pide autorización por encima del tope (vacío = sin límite).
+* Vender a precio de lista, manejar la propia caja, ingresar efectivo y cobrar fiado lo pueden hacer todos.
+* El rol y los permisos se leen en cada pedido: si se desactiva a un usuario o se le cambia el rol o un permiso, vale al instante aunque tenga la sesión abierta. `GET /api/permisos/mios` devuelve los del usuario de la sesión (también vienen en el login), para que la app muestre solo lo que corresponde.
 * Los usuarios no se borran, se desactivan: las ventas guardan el nombre de quien las hizo.
 
 ### Medios de pago y caja por turnos
@@ -88,26 +109,26 @@ Se definen en `src/main/resources/application.properties` con la sintaxis `${VAR
 * **Para vender hay que tener la caja abierta** (`POST /api/turnos` con el efectivo inicial). Sin caja abierta, `POST /api/ventas` responde **409** con `{"codigo":"CAJA_CERRADA"}`.
 * Durante el turno se registran **retiros e ingresos** de efectivo (`POST /api/turnos/actual/movimientos`).
 * Al cerrar (`POST /api/turnos/actual/cierre` con el efectivo contado) el sistema calcula el **efectivo esperado** = inicial + ventas en efectivo + cobros de fiado en efectivo + ingresos − retiros, y la **diferencia** con lo contado.
-* Un administrador ve todas las cajas (`GET /api/turnos?desde=&hasta=`) y puede cerrar la de otro usuario (`POST /api/turnos/{id}/cierre`).
+* Quien tiene el permiso ve todas las cajas (`GET /api/turnos?desde=&hasta=`) y puede cerrar la de otro usuario (`POST /api/turnos/{id}/cierre`).
 
 ### Controles contra robos en la caja
 
-* **Cierre ciego**: un cajero ve su caja sin el efectivo esperado, los totales de venta ni la diferencia. Cuenta el cajón sin saber cuánto "debería" haber; la diferencia la ve el administrador.
-* **Las ventas son privadas**: `GET /api/ventas` es solo para administradores (si no, un cajero sabría cuánto vendió en efectivo). `VENTAS_PUBLICAS=true` las deja abiertas, por ejemplo para una demo.
-* **Autorización de un administrador** para que un cajero cobre por debajo del precio de lista, aplique un descuento, venda algo que no está en el catálogo o retire efectivo. El administrador escribe su usuario y contraseña en la caja (`POST /api/auth/autorizar`) y recibe una autorización que vence en 10 minutos, que se manda con la venta o el retiro. Sin ella la API responde **409** con `{"codigo":"AUTORIZACION_REQUERIDA"}`. La autorización no sirve como sesión.
-* Cada renglón de venta guarda el **precio de lista**, y la venta o el retiro, **quién autorizó**.
+* **Cierre ciego**: salvo que tenga el permiso, cada uno ve su caja sin el efectivo esperado, los totales de venta ni la diferencia. Cuenta el cajón sin saber cuánto "debería" haber; la diferencia la ve el administrador.
+* **Las ventas son privadas**: `GET /api/ventas` es solo para quien tiene el permiso (si no, un cajero sabría cuánto vendió en efectivo). `VENTAS_PUBLICAS=true` las deja abiertas, por ejemplo para una demo. Para anular sin ver el historial, la caja anula por **número de ticket**.
+* **Autorización en la caja**: lo que está "Con autorización" (o pasa el tope) lo autoriza un administrador, o un encargado que tenga esa acción **Permitida** (y dentro de su tope). Escribe su usuario y contraseña (`POST /api/auth/autorizar`) y recibe una autorización que vence en 10 minutos y **sirve para una sola operación**, que se manda con la venta, el retiro, la anulación o el cliente nuevo. Sin ella la API responde **409** con `{"codigo":"AUTORIZACION_REQUERIDA"}`; lo que no está permitido responde **403** con `{"codigo":"SIN_PERMISO"}`. La autorización no sirve como sesión y se controla al usarla, con los permisos de ese momento.
+* Cada renglón de venta guarda el **precio de lista**, y la venta, el retiro, la anulación o el cliente, **quién autorizó**.
 * **Anulaciones**: lo que estuvo en el carrito y no se cobró queda registrado a nombre del cajero: productos sacados o cantidades bajadas (se mandan con la venta) y carritos cancelados (`POST /api/anulaciones`). El resumen de cada caja muestra cuántas hubo y por cuánto.
 
 ### Control del fiado
 
-* **Los clientes no son públicos**: `GET /api/clientes/**` necesita sesión (administrador o cajero).
-* **Un cajero no crea clientes solo**: `POST /api/clientes` de un cajero necesita la autorización de un administrador (si no, **409** `AUTORIZACION_REQUERIDA`). Cada cliente guarda quién lo creó y quién autorizó.
-* **Límite de crédito** por cliente (`limite`, vacío = sin límite), que fija solo un administrador. Si con una venta fiada el cliente pasa su límite, un cajero necesita autorización.
+* **Los clientes no son públicos**: `GET /api/clientes/**` necesita sesión.
+* **Crear clientes, según permisos**: por defecto, `POST /api/clientes` de un cajero necesita autorización (si no, **409** `AUTORIZACION_REQUERIDA`). Cada cliente guarda quién lo creó y quién autorizó.
+* **Límite de crédito** por cliente (`limite`, vacío = sin límite), que fija quien puede editar clientes. Pasar el límite con una venta fiada sigue los permisos (por defecto, con autorización).
 * Cada compra fiada y cada pago guardan **quién lo registró**.
 
 ### Control de stock
 
-Solo administradores (`/api/stock/**`): quien carga entradas o conteos podría tapar un faltante.
+Según permisos (`/api/stock/**`, por defecto administradores y encargados; nunca público): quien carga entradas o conteos podría tapar un faltante.
 
 * **Registro de movimientos** (`GET /api/stock/movimientos?desde=&hasta=&productoId=&tipo=`): cada cambio de stock o precio queda con fecha, usuario, stock antes y después y el motivo: `VENTA`, `ENTRADA`, `CONTEO`, `EDICION` (un administrador editó stock o precio), `ALTA` o `BAJA`.
 * **Entradas de mercadería** (`POST /api/stock/entradas` con `{ nota, items: [{ productoId, cantidad }] }`): suman al stock.

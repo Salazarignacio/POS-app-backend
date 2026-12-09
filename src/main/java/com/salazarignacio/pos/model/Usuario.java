@@ -4,12 +4,13 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.LocalDateTime;
 
 /**
- * Usuario del sistema (cajero o administrador) guardado en la base.
+ * Usuario del sistema (cajero, encargado o administrador) guardado en la base.
  * La contraseña solo se recibe (al crear o cambiarla): nunca se devuelve.
  */
 public class Usuario {
 
     public static final String ADMIN = "ADMIN";
+    public static final String ENCARGADO = "ENCARGADO";
     public static final String CAJERO = "CAJERO";
 
     private Long id;
