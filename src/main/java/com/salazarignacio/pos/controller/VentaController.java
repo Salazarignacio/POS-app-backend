@@ -63,7 +63,7 @@ public class VentaController {
             return ResponseEntity.status(HttpStatus.CREATED).body(registrada);
         } catch (AutorizacionRequeridaException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(Map.of("codigo", AutorizacionRequeridaException.CODIGO, "error", e.getMessage()));
+                    .body(e.cuerpo());
         } catch (SinPermisoException e) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(Map.of("codigo", SinPermisoException.CODIGO, "error", e.getMessage()));
@@ -89,7 +89,7 @@ public class VentaController {
                     SecurityConfig.rolDe(auth), datos == null ? null : datos.get("autorizacion")));
         } catch (AutorizacionRequeridaException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(Map.of("codigo", AutorizacionRequeridaException.CODIGO, "error", e.getMessage()));
+                    .body(e.cuerpo());
         } catch (SinPermisoException e) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(Map.of("codigo", SinPermisoException.CODIGO, "error", e.getMessage()));

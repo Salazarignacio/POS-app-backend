@@ -177,7 +177,7 @@ class SeguridadTest {
 
         mvc.perform(post("/api/auth/login").with(ipNueva())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"usuario\":\"marta\",\"contrasena\":\"clave-caja\"}"))
+                        .content("{\"usuario\":\"marta\",\"contrasena\":\"clave-caja\",\"motivo\":\"retiro de $100\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rol").value("ENCARGADO"))
                 .andExpect(jsonPath("$.permisos.PRODUCTO_EDITAR.estado").value("PERMITIDO"))
@@ -210,7 +210,7 @@ class SeguridadTest {
         encargadaEnLaBase();
         mvc.perform(post("/api/auth/autorizar").with(ipNueva()).header("Authorization", "Bearer " + token("juan", "clave-caja"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"usuario\":\"marta\",\"contrasena\":\"clave-caja\"}"))
+                        .content("{\"usuario\":\"marta\",\"contrasena\":\"clave-caja\",\"motivo\":\"retiro de $100\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.usuario").value("marta"));
     }
@@ -274,7 +274,7 @@ class SeguridadTest {
 
         mvc.perform(post("/api/auth/login").with(ipNueva())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"usuario\":\"juan\",\"contrasena\":\"clave-caja\"}"))
+                        .content("{\"usuario\":\"juan\",\"contrasena\":\"clave-caja\",\"motivo\":\"retiro de $100\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rol").value("CAJERO"));
         String t = token("juan", "clave-caja");
@@ -390,7 +390,7 @@ class SeguridadTest {
                 .andExpect(status().isForbidden());
         mvc.perform(post("/api/auth/login").with(ipNueva())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"usuario\":\"juan\",\"contrasena\":\"clave-caja\"}"))
+                        .content("{\"usuario\":\"juan\",\"contrasena\":\"clave-caja\",\"motivo\":\"retiro de $100\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error", containsString("desactivado")));
     }
@@ -445,18 +445,18 @@ class SeguridadTest {
         // Un cajero no puede autorizar
         mvc.perform(post("/api/auth/autorizar").with(ipNueva()).header("Authorization", "Bearer " + token("juan", "clave-caja"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"usuario\":\"juan\",\"contrasena\":\"clave-caja\"}"))
+                        .content("{\"usuario\":\"juan\",\"contrasena\":\"clave-caja\",\"motivo\":\"retiro de $100\"}"))
                 .andExpect(status().isForbidden());
         // Contraseña de administrador equivocada
         mvc.perform(post("/api/auth/autorizar").with(ipNueva()).header("Authorization", "Bearer " + token("juan", "clave-caja"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"usuario\":\"admin\",\"contrasena\":\"mala\"}"))
+                        .content("{\"usuario\":\"admin\",\"contrasena\":\"mala\",\"motivo\":\"retiro de $100\"}"))
                 .andExpect(status().isUnauthorized());
         // Administrador correcto
         String respuesta = mvc.perform(post("/api/auth/autorizar").with(ipNueva())
                         .header("Authorization", "Bearer " + token("juan", "clave-caja"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"usuario\":\"admin\",\"contrasena\":\"" + "clave-de-prueba" + "\"}"))
+                        .content("{\"usuario\":\"admin\",\"contrasena\":\"" + "clave-de-prueba" + "\",\"motivo\":\"retiro de $100\"}"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         String autorizacion = json.readTree(respuesta).get("autorizacion").asText();
@@ -468,13 +468,56 @@ class SeguridadTest {
     }
 
     @Test
-    void sinAutorizacionLaVentaDevuelve409ConCodigo() throws Exception {
+    void sinAutorizacionLaVentaDevuelve409ConCodigoYLaOperacion() throws Exception {
         when(ventaService.registrar(any(), any()))
-                .thenThrow(new com.salazarignacio.pos.service.AutorizacionRequeridaException("Falta autorizar"));
+                .thenThrow(new com.salazarignacio.pos.service.AutorizacionRequeridaException(
+                        "Esa autorización ya se usó. Hace falta autorización: retiro de $100.",
+                        "Hace falta autorización: retiro de $100."));
         mvc.perform(post("/api/ventas").header("Authorization", "Bearer " + token())
                         .contentType(MediaType.APPLICATION_JSON).content(VENTA))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.codigo").value("AUTORIZACION_REQUERIDA"));
+                .andExpect(jsonPath("$.codigo").value("AUTORIZACION_REQUERIDA"))
+                .andExpect(jsonPath("$.motivo").value("Hace falta autorización: retiro de $100."));
+    }
+
+    @Test
+    void autorizarSinDecirQueOperacionEsNoSirve() throws Exception {
+        cajeroEnLaBase(true);
+        mvc.perform(post("/api/auth/autorizar").with(ipNueva()).header("Authorization", "Bearer " + token("juan", "clave-caja"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"usuario\":\"admin\",\"contrasena\":\"clave-de-prueba\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void diezContrasenasMalasFrenanAEseUsuarioAunqueCambieLaIp() throws Exception {
+        cajeroEnLaBase(true);
+        for (int i = 0; i < 10; i++) {
+            mvc.perform(post("/api/auth/login").with(ipNueva()).contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"usuario\":\"juan\",\"contrasena\":\"mala" + i + "\"}"))
+                    .andExpect(status().isUnauthorized());
+        }
+        // Ni con la contraseña correcta, ni desde otra IP, hasta que pase el minuto
+        mvc.perform(post("/api/auth/login").with(ipNueva()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"usuario\":\"juan\",\"contrasena\":\"clave-caja\"}"))
+                .andExpect(status().isTooManyRequests());
+        // Otro usuario no queda frenado
+        mvc.perform(post("/api/auth/login").with(ipNueva()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"usuario\":\"admin\",\"contrasena\":\"clave-de-prueba\"}"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void fueraDeFlyNoSeLeCreeAlHeaderDeIp() throws Exception {
+        for (int i = 0; i < 5; i++) {
+            mvc.perform(post("/api/auth/login").with(req -> { req.setRemoteAddr("10.250.0.9"); return req; })
+                    .header("Fly-Client-IP", "1.1.1." + i).contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"usuario\":\"nadie" + i + "\",\"contrasena\":\"x\"}"));
+        }
+        mvc.perform(post("/api/auth/login").with(req -> { req.setRemoteAddr("10.250.0.9"); return req; })
+                        .header("Fly-Client-IP", "1.1.1.99").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"usuario\":\"nadie\",\"contrasena\":\"x\"}"))
+                .andExpect(status().isTooManyRequests());
     }
 
     @Test

@@ -33,6 +33,19 @@ class LimiteDeUsoTest {
         assertThat(LimiteDeUso.ipDe(request)).isEqualTo("172.16.0.1");
 
         request.addHeader("Fly-Client-IP", "200.1.2.3");
-        assertThat(LimiteDeUso.ipDe(request)).isEqualTo("200.1.2.3");
+        // En Fly la pone su proxy; en otro lado (la PC del negocio) la podría inventar cualquiera
+        assertThat(LimiteDeUso.ipDe(request, true)).isEqualTo("200.1.2.3");
+        assertThat(LimiteDeUso.ipDe(request, false)).isEqualTo("172.16.0.1");
+    }
+
+    @Test
+    void agotadoNoSumaIntentos() {
+        LimiteDeUso limite = new LimiteDeUso(2);
+        assertThat(limite.agotado("u:juan")).isFalse();
+        limite.permitir("u:juan");
+        assertThat(limite.agotado("u:juan")).isFalse();
+        limite.permitir("u:juan");
+        assertThat(limite.agotado("u:juan")).isTrue();
+        assertThat(limite.agotado("u:otro")).isFalse();
     }
 }

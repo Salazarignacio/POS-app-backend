@@ -37,7 +37,7 @@ public class ClienteController {
             return cuerpo == null ? ResponseEntity.noContent().build() : ResponseEntity.status(ok).body(cuerpo);
         } catch (AutorizacionRequeridaException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(java.util.Map.of("codigo", AutorizacionRequeridaException.CODIGO, "error", e.getMessage()));
+                    .body(e.cuerpo());
         } catch (SinPermisoException e) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(java.util.Map.of("codigo", SinPermisoException.CODIGO, "error", e.getMessage()));
