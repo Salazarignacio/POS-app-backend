@@ -169,8 +169,12 @@ public class ProductoService implements GenericService<Producto> {
 
     @Override
     public List<Producto> findAll() throws Exception {
+        return findAll(false);
+    }
+
+    public List<Producto> findAll(boolean completo) throws Exception {
         try {
-            return prodDAO.leerTodos();
+            return completo ? prodDAO.leerCatalogo() : prodDAO.leerTodos();
         } catch (SQLException e) {
             throw new RuntimeException("Error al obtener la lista de productos", e);
         }

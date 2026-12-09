@@ -390,9 +390,16 @@ class SeguridadTest {
 
     @Test
     void consultarEsPublico() throws Exception {
-        when(productoService.findAll()).thenReturn(List.of());
+        when(productoService.findAll(false)).thenReturn(List.of());
         when(ventaService.hoy()).thenReturn(java.time.LocalDate.of(2026, 12, 1));
         mvc.perform(get("/api/productos/all")).andExpect(status().isOk());
+    }
+
+    @Test
+    void elCatalogoCompletoSePideConCompleto() throws Exception {
+        when(productoService.findAll(true)).thenReturn(List.of());
+        mvc.perform(get("/api/productos/all").param("completo", "true")).andExpect(status().isOk());
+        verify(productoService).findAll(true);
     }
 
     @Test
