@@ -1,8 +1,11 @@
 package com.salazarignacio.pos.controller;
 
+import com.salazarignacio.pos.model.ImportacionProductos;
 import com.salazarignacio.pos.model.Producto;
+import com.salazarignacio.pos.service.ImportacionService;
 import com.salazarignacio.pos.service.ProductoService;
 import java.util.List;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -23,6 +26,26 @@ public class ProductoController {
 
     @Autowired
     private ProductoService pService;
+
+    @Autowired
+    private ImportacionService importacionService;
+
+    /**
+     * Carga la lista de un proveedor (leída del Excel en la app): crea los productos que no existen y a los que
+     * existen (mismo código) les cambia solo el precio. Todo o nada. Responde { creados, actualizados, sinCambios }.
+     */
+    @PostMapping("/importar")
+    public ResponseEntity<?> importar(@RequestBody ImportacionProductos pedido,
+            Authentication auth) {
+        try {
+            return ResponseEntity.ok(importacionService.importar(pedido, auth.getName()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        } catch (RuntimeException e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("error", e.getMessage() == null ? "No se pudieron guardar los productos" : e.getMessage()));
+        }
+    }
 
     @PostMapping
     public ResponseEntity<?> crearProducto(@RequestBody Producto producto, Authentication auth) throws Exception {
