@@ -37,9 +37,11 @@ public class ProductoController {
         }
     }
 
+    /** Sin parámetros, los últimos 20 cargados; con ?completo=true, todo el catálogo. */
     @GetMapping("/all")
-    public ResponseEntity<List<Producto>> leerProductos() throws Exception {
-        return ResponseEntity.ok(pService.findAll());
+    public ResponseEntity<List<Producto>> leerProductos(
+            @RequestParam(defaultValue = "false") boolean completo) throws Exception {
+        return ResponseEntity.ok(pService.findAll(completo));
     }
 
     @GetMapping("/{id}")

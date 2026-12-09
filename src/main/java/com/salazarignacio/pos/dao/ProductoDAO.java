@@ -108,10 +108,21 @@ public class ProductoDAO implements GenericDAO<Producto> {
         }
     }
 
+    /** Los últimos 20 productos cargados (la vista inicial de Edición). */
     @Override
     public ArrayList<Producto> leerTodos() throws Exception {
+        return leer(true);
+    }
+
+    /** Todo el catálogo: para conteos de stock, comparar listas de precios y el asistente. */
+    public ArrayList<Producto> leerCatalogo() throws Exception {
+        return leer(false);
+    }
+
+    private ArrayList<Producto> leer(boolean soloUltimos) throws Exception {
         ArrayList<Producto> productos = new ArrayList<>();
-        String sql = "SELECT p.*, prov.nombre AS proveedor_nombre FROM producto p LEFT JOIN proveedor prov ON p.proveedor_id = prov.id ORDER BY p.id DESC LIMIT 20";
+        String sql = "SELECT p.*, prov.nombre AS proveedor_nombre FROM producto p LEFT JOIN proveedor prov ON p.proveedor_id = prov.id ORDER BY p.id DESC"
+                + (soloUltimos ? " LIMIT 20" : "");
         try (Connection conn = dataSource.getConnection(); PreparedStatement stmt = conn.prepareStatement(sql); ResultSet rs = stmt.executeQuery()) {
 
             while (rs.next()) {

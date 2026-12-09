@@ -259,7 +259,7 @@ La API queda en `http://localhost:8080`.
 
 | Método | Endpoint | Descripción |
 |--------|----------|-------------|
-| GET | `/api/productos/all` | Todos los productos |
+| GET | `/api/productos/all` | Los últimos 20 productos cargados; con `?completo=true`, todo el catálogo |
 | GET | `/api/productos/{id}` | Un producto por ID |
 | GET | `/api/productos/codigo/{code}` | Búsqueda parcial por código, nombre o categoría |
 | GET | `/api/productos/filtrar?articulo=&categoria=&codigo=&proveedorId=` | Filtro combinado |
