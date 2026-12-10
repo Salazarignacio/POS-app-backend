@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Configuración de Maven para construir la imagen (Dockerfile).
+
+  Las librerías se buscan primero en el espejo de Maven Central de Google, que tiene los mismos archivos; si ahí
+  falta algo, Maven sigue con Maven Central como siempre. Motivo: el 10/12/2026 Maven Central respondió desde
+  los servidores de Render que spring-boot-starter-parent no existía (desde otros lados sí lo daba) y el deploy
+  no se pudo construir. Con dos fuentes, una falla de una sola no frena el deploy.
+-->
+<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 https://maven.apache.org/xsd/settings-1.0.0.xsd">
+  <profiles>
+    <profile>
+      <id>espejo-google</id>
+      <repositories>
+        <repository>
+          <id>google-maven-central</id>
+          <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+          <releases><enabled>true</enabled></releases>
+          <snapshots><enabled>false</enabled></snapshots>
+        </repository>
+      </repositories>
+      <pluginRepositories>
+        <pluginRepository>
+          <id>google-maven-central</id>
+          <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+          <releases><enabled>true</enabled></releases>
+          <snapshots><enabled>false</enabled></snapshots>
+        </pluginRepository>
+      </pluginRepositories>
+    </profile>
+  </profiles>
+  <activeProfiles>
+    <activeProfile>espejo-google</activeProfile>
+  </activeProfiles>
+</settings>

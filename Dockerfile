@@ -4,7 +4,8 @@ FROM maven:3.9.6-eclipse-temurin-17 AS builder
 WORKDIR /app
 COPY . .
 
-RUN mvn clean package -DskipTests
+# Librerías: primero el espejo de Google y, si falta algo, Maven Central (ver docker/maven-settings.xml)
+RUN mvn -s docker/maven-settings.xml clean package -DskipTests
 
 # ---------- RUNTIME STAGE ----------
 # Solo el JRE (no el JDK completo): imagen más chica, se descarga y arranca más rápido
