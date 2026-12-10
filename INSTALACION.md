@@ -32,6 +32,7 @@ powershell -ExecutionPolicy Bypass -File instalacion\asegurar-mysql.ps1
 * Borra los usuarios sin contraseña (anónimos y el `pma` de XAMPP), el root remoto y la base `test`.
 * Crea `pos_app` (para el backend: lee y escribe la base del POS, no puede borrar tablas ni ver otras bases)
   y `pos_backup` (solo lectura), con contraseñas al azar guardadas en `C:\POS`. Nadie necesita saberlas.
+* Si la base es nueva, la crea con `init.sql` (las demás tablas las crea el backend al arrancar).
 * Hace que MySQL atienda solo a esta computadora (`bind-address=127.0.0.1`): **reiniciá MySQL** después.
 
 ## 2. Copias de seguridad

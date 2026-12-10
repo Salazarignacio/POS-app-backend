@@ -4,6 +4,7 @@
 #
 # Qué hace (se puede correr de nuevo: cambia las contraseñas y deja todo igual de cerrado):
 #   - root: le pone la contraseña que elija el dueño (si no tenía, como en XAMPP) y borra el root remoto.
+#   - Si la base es nueva (no tiene la tabla producto), la crea con init.sql.
 #   - Borra los usuarios anónimos, el de phpMyAdmin y la base "test" que traen algunas instalaciones.
 #   - Crea dos usuarios con contraseñas al azar que nadie necesita saber:
 #       pos_app    para el backend: lee y escribe la base del POS, pero no puede borrar tablas ni ver otras bases.
@@ -19,7 +20,9 @@ param(
     [string]$Servidor = 'localhost',
     [int]$Puerto = 3306,
     [string]$MysqlBin = '',
-    [string]$MyIni = ''
+    [string]$MyIni = '',
+    # Esquema base (proveedor y producto, que el backend no crea solo). Se carga solo si la base no tiene productos.
+    [string]$InitSql = (Join-Path $PSScriptRoot '..\..\init.sql')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -60,6 +63,16 @@ try {
         if ($usuario -eq 'root' -and $host_ -in 'localhost', '127.0.0.1', '::1') { $roots += $cuenta }
         # anónimos, root remoto y pma (el usuario sin contraseña que XAMPP crea para phpMyAdmin)
         elseif ($usuario -in '', 'root', 'pma') { $sobrantes += $cuenta }
+    }
+
+    # Base nueva: el esquema de init.sql (las demás tablas las crea el backend al arrancar)
+    Invoke-MysqlTool $mysql ($comoRoot + @('-e', "CREATE DATABASE IF NOT EXISTS ``$Base`` CHARACTER SET utf8mb4")) | Out-Null
+    $tablas = Invoke-MysqlTool $mysql ($comoRoot + @('-e',
+            "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$Base' AND TABLE_NAME = 'producto'")) -Salida
+    if ([int]$tablas.Trim() -eq 0) {
+        if (-not (Test-Path $InitSql)) { throw "La base '$Base' es nueva y no encontré init.sql ($InitSql). Indicalo con -InitSql." }
+        Invoke-MysqlTool $mysql ($comoRoot + @('--default-character-set=utf8mb4', $Base)) (Resolve-Path $InitSql).Path | Out-Null
+        Write-Host "Base '$Base' nueva: creada con init.sql."
     }
 
     $app_pass = New-PosSecret
