@@ -8,6 +8,7 @@ import com.salazarignacio.pos.service.PermisoService;
 import com.salazarignacio.pos.service.SinPermisoException;
 import com.salazarignacio.pos.model.Turno;
 import com.salazarignacio.pos.service.CajaCerradaException;
+import com.salazarignacio.pos.service.CajaOcupadaException;
 import com.salazarignacio.pos.service.TurnoService;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
@@ -51,6 +52,9 @@ public class TurnoController {
         } catch (CajaCerradaException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(Map.of("codigo", CajaCerradaException.CODIGO, "error", e.getMessage()));
+        } catch (CajaOcupadaException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("codigo", CajaOcupadaException.CODIGO, "error", e.getMessage(), "usuario", e.getUsuario()));
         } catch (AutorizacionRequeridaException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(e.cuerpo());

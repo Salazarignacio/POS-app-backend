@@ -107,6 +107,16 @@ public class TurnoDAO {
         }
     }
 
+    /** La caja abierta, de quien sea (el negocio tiene un solo cajón), sin resumen (o null). */
+    public Turno abierto() throws SQLException {
+        try (Connection conn = dataSource.getConnection();
+                PreparedStatement stmt = conn.prepareStatement(
+                        "SELECT * FROM turno WHERE cierre IS NULL ORDER BY id DESC LIMIT 1");
+                ResultSet rs = stmt.executeQuery()) {
+            return rs.next() ? mapear(rs) : null;
+        }
+    }
+
     /** Turno con su resumen (o null). */
     public Turno leer(long id) throws SQLException {
         try (Connection conn = dataSource.getConnection();

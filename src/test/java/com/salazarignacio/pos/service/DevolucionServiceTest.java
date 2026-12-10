@@ -57,7 +57,7 @@ class DevolucionServiceTest {
 
     @Test
     void enEfectivoLaPlataSaleDeLaCajaDelQueAnula() throws Exception {
-        when(turnoDAO.abiertoDe("ana")).thenReturn(turno(7));
+        when(turnoDAO.abierto()).thenReturn(turno(7));
         servicio.anular(5, " se equivocó de producto ", "ana", "ADMIN", null);
         verify(ventaDAO).anular(eq(venta), any(LocalDateTime.class), eq("ana"), eq("se equivocó de producto"), isNull(), eq(7L));
     }
@@ -77,7 +77,7 @@ class DevolucionServiceTest {
         venta.setMedioPago(MedioPago.FIADO);
         venta.setClienteId(3L);
         servicio.anular(5, "motivo", "ana", "ADMIN", null);
-        verify(turnoDAO, never()).abiertoDe(anyString());
+        verify(turnoDAO, never()).abierto();
     }
 
     @Test
@@ -127,7 +127,7 @@ class DevolucionServiceTest {
 
     @Test
     void unCajeroNecesitaAutorizacionParaAnularYNoSeTocaNada() throws Exception {
-        when(turnoDAO.abiertoDe("ana")).thenReturn(turno(7));
+        when(turnoDAO.abierto()).thenReturn(turno(7));
         when(autorizaciones.usar(isNull(), anyString(), any())).thenThrow(new AutorizacionRequeridaException("falta"));
         assertThrows(AutorizacionRequeridaException.class, () -> servicio.anular(5, "motivo", "ana", "CAJERO", null));
         verify(ventaDAO, never()).anular(any(), any(), anyString(), anyString(), any(), any());
@@ -136,7 +136,7 @@ class DevolucionServiceTest {
 
     @Test
     void conAutorizacionLaAnulacionGuardaQuienAutorizo() throws Exception {
-        when(turnoDAO.abiertoDe("ana")).thenReturn(turno(7));
+        when(turnoDAO.abierto()).thenReturn(turno(7));
         when(autorizaciones.usar(eq("firma"), anyString(), any())).thenReturn("marta");
         servicio.anular(5, "motivo", "ana", "CAJERO", "firma");
         verify(ventaDAO).anular(eq(venta), any(), eq("ana"), eq("motivo"), eq("marta"), eq(7L));
@@ -144,7 +144,7 @@ class DevolucionServiceTest {
 
     @Test
     void siElAdministradorLeSacaElPermisoNoSePuedeNiConAutorizacion() throws Exception {
-        when(turnoDAO.abiertoDe("ana")).thenReturn(turno(7));
+        when(turnoDAO.abierto()).thenReturn(turno(7));
         when(permisoDAO.leerTodos()).thenReturn(List.of(
                 new com.salazarignacio.pos.model.Permiso("CAJERO", "VENTA_ANULAR", "NO", null)));
         assertThrows(SinPermisoException.class, () -> servicio.anular(5, "motivo", "ana", "CAJERO", "firma"));
