@@ -19,6 +19,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -111,6 +112,26 @@ public class TurnoController {
         } catch (DateTimeParseException e) {
             return ResponseEntity.badRequest().body("Fecha inválida, usá el formato AAAA-MM-DD");
         }
+    }
+
+    /** Fondo de caja: { "fondo": 20000 } o { "fondo": null } si no se usa. */
+    public record FondoRequest(Double fondo) {}
+
+    @GetMapping("/fondo")
+    public Map<String, Object> fondo() {
+        Map<String, Object> cuerpo = new java.util.HashMap<>();
+        cuerpo.put("fondo", turnoService.fondo());
+        return cuerpo;
+    }
+
+    /** Cambiar el fondo de caja: solo un administrador (cae en "/api/turnos/**" de SecurityConfig). */
+    @PutMapping("/fondo")
+    public ResponseEntity<?> guardarFondo(@RequestBody FondoRequest req) {
+        return responder(HttpStatus.OK, () -> {
+            Map<String, Object> cuerpo = new java.util.HashMap<>();
+            cuerpo.put("fondo", turnoService.guardarFondo(req == null ? null : req.fondo()));
+            return cuerpo;
+        });
     }
 
     @GetMapping("/{id}")

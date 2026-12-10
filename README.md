@@ -113,6 +113,7 @@ Se definen en `src/main/resources/application.properties` con la sintaxis `${VAR
 
 ### Controles contra robos en la caja
 
+* **Fondo de caja** (`GET/PUT /api/turnos/fondo`, lo fija el administrador): el efectivo que queda en el cajón para el cambio. Con fondo, el efectivo esperado se calcula **desde el fondo y no desde lo que declara el cajero al abrir**: declarar menos de lo que hay para quedarse con la diferencia aparece como faltante al cerrar. Lo que contó al abrir se guarda (`montoDeclarado`) y, si no coincide, el administrador ve la **diferencia de apertura**. El cajero no ve el fondo. Sin fondo, el inicial es lo que declara el cajero.
 * **Conciliación de tarjetas, QR y transferencias** (`GET /api/conciliacion?fecha=AAAA-MM-DD` con el permiso de ver ventas; `PUT /api/conciliacion` con `{ fecha, medio, montoReal }`, solo administrador): cobrar en efectivo y registrarlo como débito deja la caja justa, pero el sistema dice más de lo que muestra el posnet o la billetera. Por cada medio y día se ve lo registrado (ventas sin anular y pagos de fiado), lo que cargó el administrador y la diferencia, con el detalle de cada cobro: hora, cajero, monto y **número de operación** (opcional al cobrar, campo `operacion` de la venta). Las ventas sin número se marcan para revisar primero.
 * **Cierre ciego**: salvo que tenga el permiso, cada uno ve su caja sin el efectivo esperado, los totales de venta ni la diferencia. Cuenta el cajón sin saber cuánto "debería" haber; la diferencia la ve el administrador.
 * **Las ventas son privadas**: `GET /api/ventas` es solo para quien tiene el permiso (si no, un cajero sabría cuánto vendió en efectivo). `VENTAS_PUBLICAS=true` las deja abiertas, por ejemplo para una demo. Para anular sin ver el historial, la caja anula por **número de ticket**.
@@ -248,38 +249,43 @@ La API queda en `http://localhost:8080`.
 
 En el negocio, la base vive en la computadora de la caja: perder un día de ventas o las cuentas de fiado es lo peor
 que puede pasar. Los scripts de `scripts/backup` (PowerShell, vienen con Windows) hacen una copia diaria automática.
+La instalación completa, con los pasos para que un empleado no pueda tocar la base, está en
+[INSTALACION.md](INSTALACION.md).
 
-**Instalar** (una sola vez, con el usuario de Windows que usa la caja):
+**Instalar** (PowerShell como administrador, después de `scripts\instalacion\asegurar-mysql.ps1`):
 
 ```powershell
 cd scripts\backup
-powershell -ExecutionPolicy Bypass -File instalar.ps1 -Usuario root -CopiaExterna "C:\Users\<usuario>\Google Drive\POS"
+powershell -ExecutionPolicy Bypass -File instalar.ps1 -CopiaExterna "C:\Users\<dueño>\OneDrive\POS"
 ```
 
-* Pide la contraseña de MySQL y la guarda en `C:\POS\backup\credenciales.cnf`, que solo pueden leer ese usuario y los
-  administradores de Windows. Conviene un usuario de MySQL solo para esto, con `SELECT, LOCK TABLES, SHOW VIEW, TRIGGER`.
-* Crea la tarea programada **"POS - Copia de seguridad diaria"** (por defecto 22:30, se cambia con `-Hora`). Si a esa
-  hora la computadora estaba apagada, la copia se hace apenas se prende; si falla, reintenta 3 veces.
+* Usa el usuario de MySQL de **solo lectura** `pos_backup` que creó `asegurar-mysql.ps1` (o, con
+  `-PedirCredenciales`, el que se indique). Las credenciales quedan en `C:\POS\backup`, que solo pueden abrir
+  los administradores de Windows.
+* Crea la tarea programada **"POS - Copia de seguridad diaria"** como SYSTEM (por defecto 22:30, se cambia con
+  `-Hora`): un usuario común no la puede ver ni desactivar. Si a esa hora la computadora estaba apagada, la copia
+  se hace apenas se prende; si falla, reintenta 3 veces. La corre una vez al instalar para comprobar que anda.
 * Las copias quedan comprimidas en `C:\POS\backup\copias` (`pos-AAAA-MM-DD_HHMM.zip`) durante 30 días (`-Dias`);
   las 7 más nuevas no se borran nunca.
-* `-CopiaExterna`: una segunda copia fuera de la computadora (carpeta de Google Drive u OneDrive, o un pendrive).
-  Sin ella, si se rompe el disco o se la roban, se pierde todo junto. Muy recomendable.
-* Hace una primera copia para comprobar que todo anda.
+* `-CopiaExterna`: una segunda copia fuera de la computadora. Como la tarea corre como SYSTEM, tiene que ser una
+  carpeta común del disco o un pendrive: OneDrive, o Google Drive en modo "Duplicar archivos" (en modo
+  "Transmitir" es una unidad virtual que SYSTEM no ve). Sin copia externa, si se rompe el disco o se roban la
+  computadora, se pierde todo junto.
 
-**Aviso si falla:** definir `BACKUP_DIR=C:\POS\backup\copias` en el backend. El administrador ve en la app un cartel
+**Aviso si falla:** con `BACKUP_DIR` (lo configura `instalar-backend.ps1`), el administrador ve en la app un cartel
 rojo si la última copia falló, si no se pudo hacer la copia externa o si tiene más de un día. El detalle queda en
 `copias\backup.log`. Sin `BACKUP_DIR` (la demo en la nube) no se controla nada.
 
-**Restaurar:**
+**Restaurar** (como administrador):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File C:\POS\backup\restaurar.ps1
 ```
 
-Muestra las últimas copias, se elige una y se confirma escribiendo `RESTAURAR`. Antes de pisar nada guarda el estado
-actual en `copias\antes-de-restaurar-*.sql`. Con `-Archivo "E:\POS\pos-....zip"` se restaura una copia de otro lado
-(por ejemplo, del pendrive). Que nadie esté vendiendo mientras tanto; si el backend corre como servicio de Windows,
-`-Servicio <nombre>` lo detiene y lo vuelve a arrancar.
+Muestra las últimas copias, se elige una y se confirma escribiendo `RESTAURAR`. Pide la contraseña de root de
+MySQL (las credenciales guardadas son de solo lectura), detiene el backend si está instalado como tarea, guarda el
+estado actual en `copias\antes-de-restaurar-*.sql`, restaura y lo vuelve a arrancar. Con
+`-Archivo "E:\POS\pos-....zip"` se restaura una copia de otro lado (por ejemplo, del pendrive).
 
 ## 🌐 Endpoints
 

@@ -99,6 +99,50 @@ class TurnoServiceTest {
     }
 
     @Test
+    void sinFondoDeCajaElInicialEsLoQueDeclaraElCajero() throws Exception {
+        when(dao.fondo()).thenReturn(null);
+        Turno t = service.abrir("juan", 15000.0);
+        assertThat(t.getMontoInicial()).isEqualTo(15000.0);
+        assertThat(t.getMontoDeclarado()).isNull();
+        assertThat(t.getDiferenciaApertura()).isNull();
+    }
+
+    @Test
+    void conFondoDeclararMenosNoSirveParaLlevarseLaDiferencia() throws Exception {
+        // Hay $20.000 de fondo; la cajera declara $10.000 y se guarda los otros $10.000
+        when(dao.fondo()).thenReturn(20000.0);
+        Turno t = service.abrir("juan", 10000.0);
+        assertThat(t.getMontoInicial()).isEqualTo(20000.0);
+        assertThat(t.getMontoDeclarado()).isEqualTo(10000.0);
+        assertThat(t.getDiferenciaApertura()).isEqualTo(-10000.0);
+
+        // Vende $5.000 en efectivo y al cerrar cuenta lo que quedó en el cajón: $15.000
+        t.getVentasPorMedio().put(MedioPago.EFECTIVO, 5000.0);
+        t.setMontoContado(15000.0);
+        TurnoService.completar(t);
+        assertThat(t.getEfectivoEsperado()).isEqualTo(25000.0);
+        assertThat(t.getDiferencia()).isEqualTo(-10000.0);
+    }
+
+    @Test
+    void laCajeraNoVeElFondoNiLaDiferenciaDeApertura() throws Exception {
+        when(dao.fondo()).thenReturn(20000.0);
+        Turno t = service.abrir("juan", 18000.0).ciego();
+        assertThat(t.getMontoInicial()).isEqualTo(18000.0);
+        assertThat(t.getDiferenciaApertura()).isNull();
+        assertThat(t.getEfectivoEsperado()).isNull();
+    }
+
+    @Test
+    void elFondoTieneQueSerUnMontoValido() throws Exception {
+        assertThatThrownBy(() -> service.guardarFondo(-1.0)).isInstanceOf(IllegalArgumentException.class);
+        verify(dao, never()).guardarFondo(any());
+        assertThat(service.guardarFondo(20000.004)).isEqualTo(20000.0);
+        verify(dao).guardarFondo(20000.0);
+        assertThat(service.guardarFondo(null)).isNull();
+    }
+
+    @Test
     void abrirPideUnMontoInicialValido() throws Exception {
         assertThatThrownBy(() -> service.abrir("juan", null)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> service.abrir("juan", -1.0)).isInstanceOf(IllegalArgumentException.class);

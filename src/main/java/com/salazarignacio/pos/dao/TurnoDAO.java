@@ -62,6 +62,9 @@ public class TurnoDAO {
             agregarColumna(stmt, "venta", "turno_id", "BIGINT NULL, ADD INDEX idx_venta_turno (turno_id)");
             agregarColumna(stmt, "cuenta_movimiento", "medio_pago", "VARCHAR(20) NULL");
             agregarColumna(stmt, "cuenta_movimiento", "turno_id", "BIGINT NULL, ADD INDEX idx_cuenta_mov_turno (turno_id)");
+            // Con fondo de caja: lo que el cajero contó al abrir (monto_inicial pasa a ser el fondo)
+            agregarColumna(stmt, "turno", "monto_declarado", "DOUBLE NULL");
+            stmt.execute("CREATE TABLE IF NOT EXISTS caja_config (id INT PRIMARY KEY, fondo DOUBLE NULL)");
         }
     }
 
@@ -84,6 +87,8 @@ public class TurnoDAO {
         t.setApertura(rs.getObject("apertura", LocalDateTime.class));
         t.setCierre(rs.getObject("cierre", LocalDateTime.class));
         t.setMontoInicial(rs.getDouble("monto_inicial"));
+        double declarado = rs.getDouble("monto_declarado");
+        t.setMontoDeclarado(rs.wasNull() ? null : declarado);
         double contado = rs.getDouble("monto_contado");
         t.setMontoContado(rs.wasNull() ? null : contado);
         t.setNota(rs.getString("nota"));
@@ -141,13 +146,14 @@ public class TurnoDAO {
     }
 
     public void abrir(Turno t) throws SQLException {
-        String sql = "INSERT INTO turno (usuario, apertura, monto_inicial, nota) VALUES (?, ?, ?, ?)";
+        String sql = "INSERT INTO turno (usuario, apertura, monto_inicial, monto_declarado, nota) VALUES (?, ?, ?, ?, ?)";
         try (Connection conn = dataSource.getConnection();
                 PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             stmt.setString(1, t.getUsuario());
             stmt.setObject(2, t.getApertura());
             stmt.setDouble(3, t.getMontoInicial());
-            stmt.setString(4, t.getNota());
+            stmt.setObject(4, t.getMontoDeclarado());
+            stmt.setString(5, t.getNota());
             stmt.executeUpdate();
             try (ResultSet rs = stmt.getGeneratedKeys()) {
                 if (rs.next()) {
@@ -243,6 +249,27 @@ public class TurnoDAO {
                 rs.next();
                 t.setVentasAutorizadas(rs.getInt(1));
             }
+        }
+    }
+
+    /** Fondo de caja: el efectivo con el que empieza cada turno (null si no se usa). */
+    public Double fondo() throws SQLException {
+        try (Connection conn = dataSource.getConnection();
+                PreparedStatement stmt = conn.prepareStatement("SELECT fondo FROM caja_config WHERE id = 1");
+                ResultSet rs = stmt.executeQuery()) {
+            if (rs.next()) {
+                double fondo = rs.getDouble("fondo");
+                return rs.wasNull() ? null : fondo;
+            }
+            return null;
+        }
+    }
+
+    public void guardarFondo(Double fondo) throws SQLException {
+        String sql = "INSERT INTO caja_config (id, fondo) VALUES (1, ?) ON DUPLICATE KEY UPDATE fondo = VALUES(fondo)";
+        try (Connection conn = dataSource.getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setObject(1, fondo);
+            stmt.executeUpdate();
         }
     }
 }

@@ -454,6 +454,22 @@ class SeguridadTest {
     }
 
     @Test
+    void elFondoDeCajaSoloLoCambiaUnAdministrador() throws Exception {
+        cajeroEnLaBase(true);
+        String cajero = token("juan", "clave-caja");
+        mvc.perform(get("/api/turnos/fondo").header("Authorization", "Bearer " + cajero))
+                .andExpect(status().isForbidden());
+        mvc.perform(put("/api/turnos/fondo").header("Authorization", "Bearer " + cajero)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"fondo\":0}"))
+                .andExpect(status().isForbidden());
+        when(turnoService.guardarFondo(20000.0)).thenReturn(20000.0);
+        mvc.perform(put("/api/turnos/fondo").header("Authorization", "Bearer " + token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"fondo\":20000}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fondo").value(20000.0));
+    }
+
+    @Test
     void laContrasenaNuncaSaleEnLaRespuesta() throws Exception {
         mvc.perform(post("/api/usuarios").header("Authorization", "Bearer " + token())
                         .contentType(MediaType.APPLICATION_JSON)
