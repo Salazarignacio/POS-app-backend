@@ -58,7 +58,8 @@ import org.springframework.test.web.servlet.MockMvc;
             com.salazarignacio.pos.controller.ProveedorController.class,
             com.salazarignacio.pos.controller.NegocioController.class,
             com.salazarignacio.pos.controller.FacturacionController.class,
-            com.salazarignacio.pos.controller.PermisoController.class},
+            com.salazarignacio.pos.controller.PermisoController.class,
+            com.salazarignacio.pos.controller.BackupController.class},
         properties = {
             "app.auth.username=admin",
             "app.auth.password=clave-de-prueba",
@@ -110,6 +111,9 @@ class SeguridadTest {
 
     @MockBean
     private com.salazarignacio.pos.service.ImportacionService importacionService;
+
+    @MockBean
+    private com.salazarignacio.pos.service.BackupService backupService;
 
     private static final String HASH_CAJA = new BCryptPasswordEncoder().encode("clave-caja");
 
@@ -412,6 +416,19 @@ class SeguridadTest {
         mvc.perform(get("/api/usuarios")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/usuarios").header("Authorization", "Bearer " + token()))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void elEstadoDeLosBackupsSoloLoVeUnAdministrador() throws Exception {
+        cajeroEnLaBase(true);
+        when(backupService.estado()).thenReturn(
+                new com.salazarignacio.pos.service.BackupService.EstadoBackup(true, null, null, null, null, "falla", false));
+        mvc.perform(get("/api/backups/estado")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/backups/estado").header("Authorization", "Bearer " + token("juan", "clave-caja")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/backups/estado").header("Authorization", "Bearer " + token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.alDia").value(false));
     }
 
     @Test
