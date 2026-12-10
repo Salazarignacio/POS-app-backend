@@ -19,6 +19,8 @@ public class Venta {
     private String usuario;
     // EFECTIVO, DEBITO, CREDITO, TRANSFERENCIA, QR o FIADO (ver MedioPago)
     private String medioPago;
+    /** Número de operación o cupón (tarjeta, QR o transferencia), para encontrar la venta en el resumen. */
+    private String operacion;
     // Turno de caja en el que se cobró (lo pone el servidor)
     private Long turnoId;
     // Autorización de un administrador para precios rebajados o descuento (la manda la app, no se devuelve)
@@ -218,5 +220,13 @@ public class Venta {
 
     public void setAnulaciones(List<Anulacion> anulaciones) {
         this.anulaciones = anulaciones;
+    }
+
+    public String getOperacion() {
+        return operacion;
+    }
+
+    public void setOperacion(String operacion) {
+        this.operacion = operacion;
     }
 }

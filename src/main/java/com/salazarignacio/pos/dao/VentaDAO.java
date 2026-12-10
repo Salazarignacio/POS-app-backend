@@ -76,6 +76,8 @@ public class VentaDAO {
             // Factura electrónica: IVA de cada renglón, y anulación (devolución) de la venta
             TurnoDAO.agregarColumna(stmt, "venta_item", "iva", "DECIMAL(5,2) NULL");
             TurnoDAO.agregarColumna(stmt, "venta", "anulada_en", "DATETIME NULL");
+            // Número de operación o cupón de un pago con tarjeta, QR o transferencia (para conciliar)
+            TurnoDAO.agregarColumna(stmt, "venta", "operacion", "VARCHAR(40) NULL");
             TurnoDAO.agregarColumna(stmt, "venta", "anulada_por", "VARCHAR(100) NULL");
             TurnoDAO.agregarColumna(stmt, "venta", "motivo_anulacion", "VARCHAR(200) NULL");
             // Quién autorizó la anulación, si la hizo alguien que necesitaba autorización
@@ -88,7 +90,7 @@ public class VentaDAO {
      * todo en una sola transacción: si algo falla no queda nada a medias.
      */
     public void crear(Venta venta) throws SQLException {
-        String sqlVenta = "INSERT INTO venta (fecha, subtotal, descuento, total, cantidad_articulos, cliente_id, usuario, medio_pago, turno_id, autorizado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        String sqlVenta = "INSERT INTO venta (fecha, subtotal, descuento, total, cantidad_articulos, cliente_id, usuario, medio_pago, turno_id, autorizado_por, operacion) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         String sqlItem = "INSERT INTO venta_item (venta_id, producto_id, codigo, articulo, precio_unitario, cantidad, subtotal, precio_lista, por_peso, iva) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection conn = dataSource.getConnection()) {
@@ -113,6 +115,7 @@ public class VentaDAO {
                         stmt.setNull(9, Types.BIGINT);
                     }
                     stmt.setString(10, venta.getAutorizadoPor());
+                    stmt.setString(11, venta.getOperacion());
                     stmt.executeUpdate();
                     try (ResultSet rs = stmt.getGeneratedKeys()) {
                         if (!rs.next()) {
@@ -231,6 +234,7 @@ public class VentaDAO {
                         v.setClienteNombre(rs.getString("cliente_nombre"));
                         v.setUsuario(rs.getString("usuario"));
                         v.setMedioPago(rs.getString("medio_pago"));
+                        v.setOperacion(rs.getString("operacion"));
                         v.setAutorizadoPor(rs.getString("autorizado_por"));
                         long turnoId = rs.getLong("turno_id");
                         v.setTurnoId(rs.wasNull() ? null : turnoId);
