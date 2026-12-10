@@ -19,6 +19,11 @@ import org.springframework.stereotype.Service;
  *   inicial + ventas en efectivo + cobros de fiado en efectivo + ingresos - retiros
  *
  * Lo que se cobra con débito, crédito, transferencia o QR no está en el cajón: se muestra aparte.
+ *
+ * Fondo de caja (opcional, lo fija el administrador): el efectivo que queda en el cajón para el cambio. Con fondo,
+ * el "inicial" del cálculo es el fondo y no lo que declara el cajero: si declarara menos de lo que hay para
+ * quedarse con la diferencia, igual aparece como faltante al cerrar. Lo que contó al abrir queda guardado, y si
+ * no coincide con el fondo, el administrador ve la diferencia de apertura.
  */
 @Service
 public class TurnoService {
@@ -54,7 +59,13 @@ public class TurnoService {
             Turno t = new Turno();
             t.setUsuario(usuario);
             t.setApertura(ahora());
-            t.setMontoInicial(redondear(montoInicial));
+            Double fondo = dao.fondo();
+            if (fondo != null) {
+                t.setMontoInicial(fondo);
+                t.setMontoDeclarado(redondear(montoInicial));
+            } else {
+                t.setMontoInicial(redondear(montoInicial));
+            }
             dao.abrir(t);
             return completar(t);
         } catch (SQLException e) {
@@ -192,6 +203,8 @@ public class TurnoService {
         t.setRetiros(redondear(retiros));
         t.setEfectivoEsperado(redondear(esperado));
         t.setDiferencia(t.getMontoContado() == null ? null : redondear(t.getMontoContado() - esperado));
+        t.setDiferenciaApertura(t.getMontoDeclarado() == null || t.getMontoInicial() == null
+                ? null : redondear(t.getMontoDeclarado() - t.getMontoInicial()));
 
         double anulado = 0;
         for (var a : t.getAnulaciones()) {
@@ -200,6 +213,29 @@ public class TurnoService {
         t.setCantidadAnulaciones(t.getAnulaciones().size());
         t.setMontoAnulado(redondear(anulado));
         return t;
+    }
+
+    /** Fondo de caja, o null si no se usa. */
+    public Double fondo() {
+        try {
+            return dao.fondo();
+        } catch (SQLException e) {
+            throw new RuntimeException("Error al leer el fondo de caja: " + e.getMessage(), e);
+        }
+    }
+
+    /** Fija el fondo de caja (null o vacío: sin fondo). Vale para las cajas que se abran desde ahora. */
+    public Double guardarFondo(Double fondo) {
+        if (fondo != null && (fondo < 0 || fondo.isNaN() || fondo.isInfinite())) {
+            throw new IllegalArgumentException("El fondo de caja tiene que ser un monto válido (o vacío para no usarlo)");
+        }
+        Double valor = fondo == null ? null : redondear(fondo);
+        try {
+            dao.guardarFondo(valor);
+            return valor;
+        } catch (SQLException e) {
+            throw new RuntimeException("Error al guardar el fondo de caja: " + e.getMessage(), e);
+        }
     }
 
     private LocalDateTime ahora() {

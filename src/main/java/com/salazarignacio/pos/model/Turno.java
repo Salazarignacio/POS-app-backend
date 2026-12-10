@@ -17,7 +17,12 @@ public class Turno {
     private String usuario;
     private LocalDateTime apertura;
     private LocalDateTime cierre;
+    /** Efectivo con el que empieza la caja para el cálculo: el fondo de caja si hay uno, si no lo que declaró el cajero. */
     private Double montoInicial;
+    /** Con fondo de caja: lo que el cajero contó al abrir (sin ver el fondo). Null sin fondo de caja. */
+    private Double montoDeclarado;
+    /** Contado al abrir menos el fondo: negativo si faltaba plata al empezar. Null si no aplica. */
+    private Double diferenciaApertura;
     /** Efectivo contado al cerrar (null mientras está abierto). */
     private Double montoContado;
     private String nota;
@@ -48,6 +53,11 @@ public class Turno {
      */
     public Turno ciego() {
         ciego = true;
+        // Con fondo de caja, el cajero ve lo que él contó al abrir, no el fondo ni la diferencia
+        if (montoDeclarado != null) {
+            montoInicial = montoDeclarado;
+        }
+        diferenciaApertura = null;
         ventasPorMedio = null;
         cantidadPorMedio = null;
         cobrosFiadoPorMedio = null;
@@ -241,5 +251,21 @@ public class Turno {
 
     public void setVentasAutorizadas(Integer ventasAutorizadas) {
         this.ventasAutorizadas = ventasAutorizadas;
+    }
+
+    public Double getMontoDeclarado() {
+        return montoDeclarado;
+    }
+
+    public void setMontoDeclarado(Double montoDeclarado) {
+        this.montoDeclarado = montoDeclarado;
+    }
+
+    public Double getDiferenciaApertura() {
+        return diferenciaApertura;
+    }
+
+    public void setDiferenciaApertura(Double diferenciaApertura) {
+        this.diferenciaApertura = diferenciaApertura;
     }
 }
