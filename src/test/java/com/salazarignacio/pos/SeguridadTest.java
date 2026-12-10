@@ -396,6 +396,17 @@ class SeguridadTest {
     }
 
     @Test
+    void elNavegadorRecuerdaLaConsultaPreviaDosHoras() throws Exception {
+        // Sin Access-Control-Max-Age, Chrome repite el OPTIONS cada 5 segundos (un viaje extra al servidor)
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options("/api/turnos/actual")
+                        .header("Origin", "https://mi-pos.vercel.app")
+                        .header("Access-Control-Request-Method", "GET")
+                        .header("Access-Control-Request-Headers", "authorization"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Max-Age", "7200"));
+    }
+
+    @Test
     void losUsuariosSoloLosVeUnAdministrador() throws Exception {
         when(usuarioDAO.leerTodos()).thenReturn(List.of());
         mvc.perform(get("/api/usuarios")).andExpect(status().isUnauthorized());

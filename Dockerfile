@@ -7,7 +7,8 @@ COPY . .
 RUN mvn clean package -DskipTests
 
 # ---------- RUNTIME STAGE ----------
-FROM eclipse-temurin:17-jdk
+# Solo el JRE (no el JDK completo): imagen más chica, se descarga y arranca más rápido
+FROM eclipse-temurin:17-jre
 
 WORKDIR /app
 
@@ -16,4 +17,8 @@ COPY --from=builder /app/target/*.jar app.jar
 
 EXPOSE 8080
 
-CMD ["java", "-jar", "app.jar"]
+# Ajustes para una máquina chica (1 CPU, 1 GB):
+# - SerialGC: el recolector de memoria más liviano, el indicado con un solo procesador
+# - MaxRAMPercentage: usa hasta el 75 % de la memoria de la máquina para los datos
+# - Xshare: usa las clases de Java ya preparadas que trae la imagen (arranque más rápido)
+CMD ["java", "-XX:+UseSerialGC", "-XX:MaxRAMPercentage=75", "-Xshare:auto", "-jar", "app.jar"]

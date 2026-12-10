@@ -249,6 +249,9 @@ public class SecurityConfig {
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         config.setAllowCredentials(false);
+        // El navegador recuerda 2 horas (el máximo de Chrome) que puede hacer estos pedidos. Sin esto repite la
+        // consulta previa (OPTIONS) cada 5 segundos: una ida y vuelta extra al servidor en casi cada clic.
+        config.setMaxAge(7200L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);
         return source;
