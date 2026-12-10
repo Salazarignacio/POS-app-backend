@@ -107,6 +107,7 @@ Se definen en `src/main/resources/application.properties` con la sintaxis `${VAR
 
 * Cada venta guarda su **medio de pago**: `EFECTIVO`, `DEBITO`, `CREDITO`, `TRANSFERENCIA` o `QR`. Las fiadas quedan como `FIADO`. Los pagos de fiado también guardan con qué se pagaron.
 * **Para vender hay que tener la caja abierta** (`POST /api/turnos` con el efectivo inicial). Sin caja abierta, `POST /api/ventas` responde **409** con `{"codigo":"CAJA_CERRADA"}`.
+* **Una sola caja abierta a la vez** (el negocio tiene un solo cajón): si otro usuario tiene la suya abierta, `POST /api/turnos` responde **409** con `{"codigo":"CAJA_OCUPADA", "error", "usuario"}`. Quien la tiene la cierra contando, o alguien con permiso la cierra desde Cajas. Por la misma razón, las devoluciones en efectivo salen de la caja abierta y los pagos de fiado se anotan en ella, sea de quien sea.
 * Durante el turno se registran **retiros e ingresos** de efectivo (`POST /api/turnos/actual/movimientos`).
 * Al cerrar (`POST /api/turnos/actual/cierre` con el efectivo contado) el sistema calcula el **efectivo esperado** = inicial + ventas en efectivo + cobros de fiado en efectivo + ingresos − retiros, y la **diferencia** con lo contado.
 * Quien tiene el permiso ve todas las cajas (`GET /api/turnos?desde=&hasta=`) y puede cerrar la de otro usuario (`POST /api/turnos/{id}/cierre`).

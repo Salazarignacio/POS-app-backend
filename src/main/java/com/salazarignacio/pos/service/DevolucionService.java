@@ -59,9 +59,10 @@ public class DevolucionService {
             }
             Long turnoRetiro = null;
             if (venta.getClienteId() == null && esEfectivo(venta.getMedioPago())) {
-                Turno t = turnoDAO.abiertoDe(usuario);
+                // La plata sale del único cajón: de la caja que esté abierta, aunque sea de otro usuario
+                Turno t = turnoDAO.abierto();
                 if (t == null) {
-                    throw new CajaCerradaException("Abrí tu caja: la devolución en efectivo sale de ahí.");
+                    throw new CajaCerradaException("Abrí la caja: la devolución en efectivo sale de ahí.");
                 }
                 turnoRetiro = t.getId();
             }

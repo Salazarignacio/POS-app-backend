@@ -110,4 +110,22 @@ class ClienteServiceTest {
         assertThat(guardado.getValue().getUsuario()).isEqualTo("juan");
         assertThat(guardado.getValue().getMedioPago()).isEqualTo("TRANSFERENCIA");
     }
+
+    @Test
+    void unPagoDeFiadoSeAnotaEnLaCajaAbiertaAunqueSeaDeOtro() throws Exception {
+        // La plata entra al único cajón: si la registra la dueña con la caja de Marta abierta, va a la de Marta
+        when(clienteDAO.leer(3L)).thenReturn(cliente("Pedro", null, null));
+        com.salazarignacio.pos.model.Turno deMarta = new com.salazarignacio.pos.model.Turno();
+        deMarta.setId(9L);
+        deMarta.setUsuario("marta");
+        when(turnoDAO.abierto()).thenReturn(deMarta);
+        Movimiento pago = new Movimiento();
+        pago.setMonto(1000.0);
+        pago.setMedioPago("EFECTIVO");
+        service.registrarPago(3L, pago, "duena");
+        ArgumentCaptor<Movimiento> guardado = ArgumentCaptor.forClass(Movimiento.class);
+        verify(clienteDAO).registrarMovimiento(guardado.capture());
+        assertThat(guardado.getValue().getTurnoId()).isEqualTo(9L);
+        assertThat(guardado.getValue().getUsuario()).isEqualTo("duena");
+    }
 }

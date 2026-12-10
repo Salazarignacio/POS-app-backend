@@ -48,13 +48,19 @@ public class TurnoService {
         }
     }
 
-    public Turno abrir(String usuario, Double montoInicial) {
+    // synchronized: dos usuarios abriendo a la vez no pueden quedar los dos con la caja abierta
+    public synchronized Turno abrir(String usuario, Double montoInicial) {
         if (montoInicial == null || montoInicial < 0) {
             throw new IllegalArgumentException("Indicá con cuánto efectivo empieza la caja (puede ser 0)");
         }
         try {
-            if (dao.abiertoDe(usuario) != null) {
-                throw new IllegalArgumentException("Ya tenés la caja abierta");
+            Turno abierta = dao.abierto();
+            if (abierta != null) {
+                if (usuario.equals(abierta.getUsuario())) {
+                    throw new IllegalArgumentException("Ya tenés la caja abierta");
+                }
+                // Un solo cajón: primero se cierra (contando) la caja que está abierta
+                throw new CajaOcupadaException(abierta.getUsuario());
             }
             Turno t = new Turno();
             t.setUsuario(usuario);

@@ -123,7 +123,8 @@ public class ClienteService {
         m.setMedioPago(MedioPago.validarAlCobrar(pago.getMedioPago()));
         m.setUsuario(usuario);
         try {
-            Turno turno = usuario == null ? null : turnoDAO.abiertoDe(usuario);
+            // El pago entra al único cajón: se anota en la caja abierta, aunque sea de otro usuario
+            Turno turno = turnoDAO.abierto();
             m.setTurnoId(turno == null ? null : turno.getId());
             clienteDAO.registrarMovimiento(m);
             return clienteDAO.leer(id);

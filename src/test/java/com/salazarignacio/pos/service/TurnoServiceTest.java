@@ -93,8 +93,23 @@ class TurnoServiceTest {
 
     @Test
     void noSePuedenAbrirDosCajasALaVez() throws Exception {
-        when(dao.abiertoDe("juan")).thenReturn(new Turno());
+        Turno suya = new Turno();
+        suya.setUsuario("juan");
+        when(dao.abierto()).thenReturn(suya);
         assertThatThrownBy(() -> service.abrir("juan", 5000.0)).isInstanceOf(IllegalArgumentException.class);
+        verify(dao, never()).abrir(any());
+    }
+
+    @Test
+    void conUnSoloCajonNoSeAbreUnaCajaMientrasOtroTieneLaSuyaAbierta() throws Exception {
+        // Marta se fue sin cerrar: Juan no puede abrir la suya sobre el mismo cajón
+        Turno deMarta = new Turno();
+        deMarta.setUsuario("marta");
+        when(dao.abierto()).thenReturn(deMarta);
+        assertThatThrownBy(() -> service.abrir("juan", 5000.0))
+                .isInstanceOf(CajaOcupadaException.class)
+                .hasMessageContaining("marta")
+                .extracting(e -> ((CajaOcupadaException) e).getUsuario()).isEqualTo("marta");
         verify(dao, never()).abrir(any());
     }
 
