@@ -124,6 +124,9 @@ public class VentaService {
 
         // Una venta fiada no se cobra en el momento: su medio es siempre FIADO
         venta.setMedioPago(venta.getClienteId() != null ? MedioPago.FIADO : MedioPago.validarAlCobrar(venta.getMedioPago()));
+        // El número de operación solo tiene sentido en los pagos que pasan por un banco o billetera
+        venta.setOperacion(MedioPago.EFECTIVO.equals(venta.getMedioPago()) || MedioPago.FIADO.equals(venta.getMedioPago())
+                ? null : limpiarOperacion(venta.getOperacion()));
 
         try {
             Turno turno = venta.getUsuario() == null ? null : turnoDAO.abiertoDe(venta.getUsuario());
@@ -244,6 +247,14 @@ public class VentaService {
         }
 
         venta.setAutorizadoPor(requisitos.isEmpty() ? null : permisos.exigir(rol, venta.getAutorizacion(), requisitos));
+    }
+
+    static String limpiarOperacion(String operacion) {
+        if (operacion == null || operacion.isBlank()) {
+            return null;
+        }
+        String o = operacion.trim().replaceAll("\\s+", " ");
+        return o.length() > 40 ? o.substring(0, 40) : o;
     }
 
     /** Las anulaciones las manda la app: se validan y se completan acá (usuario, fecha, monto). */

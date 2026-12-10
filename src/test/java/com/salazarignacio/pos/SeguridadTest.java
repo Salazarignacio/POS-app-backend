@@ -59,6 +59,7 @@ import org.springframework.test.web.servlet.MockMvc;
             com.salazarignacio.pos.controller.NegocioController.class,
             com.salazarignacio.pos.controller.FacturacionController.class,
             com.salazarignacio.pos.controller.PermisoController.class,
+            com.salazarignacio.pos.controller.ConciliacionController.class,
             com.salazarignacio.pos.controller.BackupController.class},
         properties = {
             "app.auth.username=admin",
@@ -111,6 +112,9 @@ class SeguridadTest {
 
     @MockBean
     private com.salazarignacio.pos.service.ImportacionService importacionService;
+
+    @MockBean
+    private com.salazarignacio.pos.service.ConciliacionService conciliacionService;
 
     @MockBean
     private com.salazarignacio.pos.service.BackupService backupService;
@@ -429,6 +433,24 @@ class SeguridadTest {
         mvc.perform(get("/api/backups/estado").header("Authorization", "Bearer " + token()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.alDia").value(false));
+    }
+
+    @Test
+    void laConciliacionLaVeQuienVeVentasYSoloLaCargaElAdministrador() throws Exception {
+        cajeroEnLaBase(true);
+        encargadaEnLaBase();
+        String carga = "{\"fecha\":\"2026-12-09\",\"medio\":\"DEBITO\",\"montoReal\":1000}";
+        mvc.perform(get("/api/conciliacion")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/conciliacion").header("Authorization", "Bearer " + token("juan", "clave-caja")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/conciliacion").header("Authorization", "Bearer " + token("marta", "clave-caja")))
+                .andExpect(status().isOk());
+        mvc.perform(put("/api/conciliacion").header("Authorization", "Bearer " + token("marta", "clave-caja"))
+                        .contentType(MediaType.APPLICATION_JSON).content(carga))
+                .andExpect(status().isForbidden());
+        mvc.perform(put("/api/conciliacion").header("Authorization", "Bearer " + token())
+                        .contentType(MediaType.APPLICATION_JSON).content(carga))
+                .andExpect(status().isOk());
     }
 
     @Test

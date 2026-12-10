@@ -132,6 +132,11 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/ventas/**")
                         .access((quien, ctx) -> new AuthorizationDecision(
                                 ventasPublicas || permisos.permitido(rolDe(quien.get()), Accion.VENTAS_VER)))
+                        // Conciliación de tarjetas, QR y transferencias: verla con el permiso de ver ventas;
+                        // cargar lo que dice el posnet o la billetera, solo un administrador
+                        .requestMatchers(HttpMethod.GET, "/api/conciliacion")
+                        .access(permiso.apply(Accion.VENTAS_VER))
+                        .requestMatchers("/api/conciliacion", "/api/conciliacion/**").hasRole(ADMIN)
                         .requestMatchers(HttpMethod.GET, "/api/**").permitAll()
                         // Productos que se sacaron del carrito o carritos cancelados: los registra la caja
                         .requestMatchers(HttpMethod.POST, "/api/anulaciones").hasAnyRole(TODOS)
