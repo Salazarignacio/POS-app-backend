@@ -5,12 +5,12 @@
 #
 # Sin -Archivo muestra las últimas copias para elegir. Antes de pisar nada guarda el estado actual de la base
 # en copias\antes-de-restaurar-*.sql, por si se eligió la copia equivocada.
-# IMPORTANTE: que nadie esté vendiendo mientras tanto. Si el backend corre como servicio de Windows, pasá su
-# nombre con -Servicio y se detiene y se vuelve a arrancar solo.
+# Se corre como administrador y pide la contraseña de root de MySQL: las credenciales guardadas para las copias son
+# de solo lectura. Que nadie esté vendiendo mientras tanto: si el backend está instalado como tarea
+# ("POS - Backend", ver instalacion\instalar-backend.ps1), se detiene y se vuelve a arrancar solo.
 
 param(
     [string]$Archivo = '',
-    [string]$Servicio = '',
     [string]$Config = (Join-Path $PSScriptRoot 'config.json')
 )
 
@@ -19,6 +19,7 @@ $ErrorActionPreference = 'Stop'
 
 $cfg = Read-BackupConfig $Config
 $credenciales = Join-Path $PSScriptRoot 'credenciales.cnf'
+$TAREA_BACKEND = 'POS - Backend'
 
 if (-not $Archivo) {
     $copias = @(Get-ChildItem $cfg.carpeta -Filter 'pos-*.zip' | Sort-Object LastWriteTime -Descending | Select-Object -First 15)
@@ -44,9 +45,18 @@ if ((Read-Host 'Escribí RESTAURAR para confirmar') -cne 'RESTAURAR') {
     exit 1
 }
 
-$temporal = Join-Path ([IO.Path]::GetTempPath()) "pos-restaurar-$(Get-Random)"
+# Contraseña de root (la que eligió el dueño en asegurar-mysql.ps1): se usa solo durante la restauración
+$cnfRoot = Join-Path $PSScriptRoot "root-$(Get-Random).cnf"
+$credencialesGuardadas = Get-Content $credenciales -Raw
+$servidor = if ($credencialesGuardadas -match '(?m)^host=(.+)$') { $Matches[1].Trim() } else { 'localhost' }
+$puerto = if ($credencialesGuardadas -match '(?m)^port=(\d+)') { [int]$Matches[1] } else { 3306 }
+Write-MysqlCnf $cnfRoot 'root' (Read-Contrasena 'Contraseña de root de MySQL') $servidor $puerto
+
+$backend = Get-ScheduledTask -TaskName $TAREA_BACKEND -ErrorAction SilentlyContinue
+$temporal = Join-Path $cfg.carpeta "restaurando-$(Get-Random)"
 try {
-    if ($Servicio) { Stop-Service $Servicio; Write-Host "Servicio $Servicio detenido." }
+    Invoke-MysqlTool (Join-Path $cfg.mysqlBin 'mysql.exe') @("--defaults-extra-file=$cnfRoot", '-e', 'SELECT 1') | Out-Null
+    if ($backend) { Stop-ScheduledTask -TaskName $TAREA_BACKEND; Write-Host 'Backend detenido.' }
 
     # Resguardo del estado actual. Si la base está tan rota que no se puede copiar, se avisa y se sigue.
     $resguardo = Join-Path $cfg.carpeta "antes-de-restaurar-$(Get-Date -Format 'yyyy-MM-dd_HHmm').sql"
@@ -65,9 +75,10 @@ try {
         if (-not $sql) { throw "El zip no tiene ningún .sql adentro." }
     }
     Invoke-MysqlTool (Join-Path $cfg.mysqlBin 'mysql.exe') `
-        @("--defaults-extra-file=$credenciales", '--default-character-set=utf8mb4', $cfg.base) $sql | Out-Null
+        @("--defaults-extra-file=$cnfRoot", '--default-character-set=utf8mb4', $cfg.base) $sql | Out-Null
     Write-Host "Listo: la base '$($cfg.base)' quedó como en la copia." -ForegroundColor Green
 } finally {
+    Remove-Item $cnfRoot -ErrorAction SilentlyContinue
     Remove-Item $temporal -Recurse -Force -ErrorAction SilentlyContinue
-    if ($Servicio) { Start-Service $Servicio; Write-Host "Servicio $Servicio arrancado." }
+    if ($backend) { Start-ScheduledTask -TaskName $TAREA_BACKEND; Write-Host 'Backend arrancado de nuevo.' }
 }
