@@ -109,6 +109,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/usuarios/**").hasRole(ADMIN)
                         .requestMatchers(HttpMethod.GET, "/api/permisos/mios").hasAnyRole(TODOS)
                         .requestMatchers("/api/permisos/**").hasRole(ADMIN)
+                        // Estado de las copias de seguridad (dónde están y si fallaron): solo un administrador
+                        .requestMatchers("/api/backups/**").hasRole(ADMIN)
                         // Caja: cada usuario maneja la suya; ver las de todos y cerrar la de otro, según permisos
                         .requestMatchers(HttpMethod.GET, "/api/turnos/actual").hasAnyRole(TODOS)
                         .requestMatchers(HttpMethod.POST, "/api/turnos", "/api/turnos/actual/**").hasAnyRole(TODOS)
